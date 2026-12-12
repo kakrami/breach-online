@@ -1790,6 +1790,8 @@ export class GameRoom {
     }
     if(gameModeSpec(mode).cooperative){attachment.pendingTeam='';if(!preserved&&meta.match.status===MATCH_STATUS.ACTIVE){attachment.hp=0;attachment.wastedUntil=0;}}
 
+    attachment.botDelta=url.searchParams.get('botDelta')==='1';
+    this.botBaseline=null;
     server.serializeAttachment(attachment);
     this.ctx.acceptWebSocket(server);
     await this.ctx.storage.delete("emptySince");
@@ -2613,19 +2615,26 @@ export class GameRoom {
     let simAt = now - this.simAccumulatorMs;
     let fixedSteps = 0;
     const maxFixedSteps = Math.ceil(SIM_MAX_CATCHUP_MS / SIM_FIXED_STEP_MS);
-    while (this.simAccumulatorMs + 1e-6 >= SIM_FIXED_STEP_MS && fixedSteps < maxFixedSteps) {
-      simAt += SIM_FIXED_STEP_MS;
-      if (matchAllowsMovement(match)) this.stepBots(simAt, fixedSeconds, settings, meta);
-      this.simAccumulatorMs -= SIM_FIXED_STEP_MS;
-      fixedSteps += 1;
-    }
-
-    this.advanceHumanReloads(now, settings);
-    if (matchAllowsCombat(match)) {
-      this.stepThrowables(now, settings);
-      this.stepBullets(now, settings);
-      this.stepKillstreaks(now, settings);
-      this.stepRegeneration(now, settings);
+    // Cache eligibility only during synchronous work. Player state remains live.
+    this.inSimulationBatch=true;
+    try{
+      while (this.simAccumulatorMs + 1e-6 >= SIM_FIXED_STEP_MS && fixedSteps < maxFixedSteps) {
+        simAt += SIM_FIXED_STEP_MS;
+        if (matchAllowsMovement(match)) this.stepBots(simAt, fixedSeconds, settings, meta);
+        this.simAccumulatorMs -= SIM_FIXED_STEP_MS;
+        fixedSteps += 1;
+      }
+  
+      this.advanceHumanReloads(now, settings);
+      if (matchAllowsCombat(match)) {
+        this.stepThrowables(now, settings);
+        this.stepBullets(now, settings);
+        this.stepKillstreaks(now, settings);
+        this.stepRegeneration(now, settings);
+      }
+    }finally{
+      this.inSimulationBatch=false;
+      this.recipientCache=null;
     }
     if (this.matchDirty) {
       await this.putMeta(meta); if(gameModeSpec(matchMode(meta.match)).cooperative)await this.ctx.storage.put("bots",this.bots); this.matchDirty = false;
@@ -2634,7 +2643,8 @@ export class GameRoom {
 
     if (now - this.lastBotBroadcastAt >= 50) {
       this.lastBotBroadcastAt = now;
-      if (this.bots.length) this.broadcast({ t: "botState", at:now, bots: this.bots.map(publicBot) });
+      if(this.bots.length)this.broadcastBots(now);
+      else this.botBaseline=null;
     }
     if (now - this.lastPersistAt >= BOT_PERSIST_INTERVAL_MS) {
       this.lastPersistAt = now;
@@ -3591,13 +3601,52 @@ export class GameRoom {
     }
   }
 
+  broadcastBots(at){
+    const bots=this.bots.map(publicBot),prev=this.botBaseline;
+    const seq=this.botSeq=(this.botSeq||0)+1;
+    let full=!prev||at-this.botFullAt>=1000||prev.length!==bots.length;
+    const patches=[];
+    // Store immutable comparisons for nested fields that the simulation edits in place.
+    this.botBaseline=bots.map((bot,i)=>{
+      const old=prev?.[i],row={},patch={id:bot.id};
+      if(old?.id!==bot.id)full=true;
+      for(const key in bot){
+        const value=bot[key];
+        row[key]=value&&typeof value==='object'?JSON.stringify(value):value;
+        if(!full&&row[key]!==old[key]){
+          if(value===undefined)full=true;
+          else patch[key]=value;
+        }
+      }
+      patches.push(patch);
+      return row;
+    });
+    if(full)this.botFullAt=at;
+    let snapshot,delta;
+    for(const socket of this.broadcastRecipients()){
+      const compact=!full&&socket.compact;
+      const message=compact?(delta??=JSON.stringify({t:'botDelta',at,seq,bots:patches})):
+        (snapshot??=JSON.stringify({t:'botState',at,seq,bots}));
+      try{socket.ws.send(message);}catch{this.botBaseline=null;}
+    }
+  }
+
+  broadcastRecipients(){
+    if(this.recipientCache)return this.recipientCache;
+    const recipients=[];
+    for(const ws of this.ctx.getWebSockets()){
+      const actor=ws.deserializeAttachment();
+      if(actor?.clientId&&!actor.replaced)recipients.push({ws,compact:actor.botDelta===true});
+    }
+    if(this.inSimulationBatch)this.recipientCache=recipients;
+    return recipients;
+  }
+
   broadcast(payload, exceptSocket = null) {
     const message = JSON.stringify(payload);
-    for (const socket of this.ctx.getWebSockets()) {
-      if (socket === exceptSocket) continue;
-      const attachment = socket.deserializeAttachment() || {};
-      if (!attachment.clientId || attachment.replaced) continue;
-      try { socket.send(message); } catch {}
+    for(const {ws} of this.broadcastRecipients()){
+      if(ws===exceptSocket)continue;
+      try{ws.send(message);}catch{}
     }
   }
 
