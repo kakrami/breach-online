@@ -455,14 +455,45 @@ export function createAuthoredWorldGeometry(def={}){
     return null;
   }
   
+  // Static surfaces share one local index for walking, stepping and routing.
+  // Pad bounds for the actor's footprint. Oversized queries use a full scan.
+  const supports=[...STATIC_SUPPORTS,...NATURAL_SUPPORTS,...BUILDING_SUPPORTS];
+  const supportCells=new Map(),cellSize=8,pad=1,empty=[];
+  const cellId=(ix,iz)=>ix*65536+iz;
+  for(const surface of supports){
+    let {x,z}=surface,rx,rz;
+    if(surface.type==='ramp'){
+      const z1=surface.z1??z,z2=surface.z2??z;
+      x=(surface.x1+surface.x2)/2;z=(z1+z2)/2;
+      rx=Math.abs(surface.x2-surface.x1)/2+surface.w/2;
+      rz=Math.abs(z2-z1)/2+surface.w/2;
+    }else if(surface.type==='rect'){
+      const bounds=orientedAabb(x,z,surface.w,surface.d,surface.rot);
+      rx=bounds.maxX-x;rz=bounds.maxZ-z;
+    }else rx=rz=surface.r;
+    const startX=Math.floor(Math.max(-ARENA_LIMIT,x-rx-pad)/cellSize);
+    const endX=Math.floor(Math.min(ARENA_LIMIT,x+rx+pad)/cellSize);
+    const startZ=Math.floor(Math.max(-ARENA_LIMIT,z-rz-pad)/cellSize);
+    const endZ=Math.floor(Math.min(ARENA_LIMIT,z+rz+pad)/cellSize);
+    for(let i=startX;i<=endX;i++){
+      for(let j=startZ;j<=endZ;j++){
+        const key=cellId(i,j);
+        if(!supportCells.has(key))supportCells.set(key,[]);
+        supportCells.get(key).push(surface);
+      }
+    }
+  }
+  function supportsNear(x,z,radius){
+    if(radius>pad||Math.abs(x)>ARENA_LIMIT||Math.abs(z)>ARENA_LIMIT)return supports;
+    return supportCells.get(cellId(Math.floor(x/cellSize),Math.floor(z/cellSize)))||empty;
+  }
+
   function worldSupportHeight(x,z,currentY=terrainHeight(x,z),allowCrouchStep=false,playerRadius=PLAYER_RADIUS){
     let best=terrainHeight(x,z),limit=currentY+MAX_STEP_HEIGHT;
     for(const p of PYRAMID_PLAYER_COLLIDERS){
       const half=p.base/2,qx=clamp(x,p.x-half,p.x+half),qz=clamp(z,p.z-half,p.z+half),od=Math.hypot(x-qx,z-qz);if(od>playerRadius)continue;const y=p.minY+p.h*(1-Math.max(Math.abs(qx-p.x),Math.abs(qz-p.z))/half);if(y<=limit&&y>best)best=y;
     }
-    for(const surface of STATIC_SUPPORTS){const y=surfaceHeightAt(surface,x,z,playerRadius);if(y!=null&&y<=limit&&y>best)best=y;}
-    for(const surface of NATURAL_SUPPORTS){const y=surfaceHeightAt(surface,x,z,playerRadius);if(y!=null&&y<=limit&&y>best)best=y;}
-    for(const surface of BUILDING_SUPPORTS){
+    for(const surface of supportsNear(x,z,playerRadius)){
       const y=surfaceHeightAt(surface,x,z,playerRadius);if(y==null)continue;
       const surfaceLimit=currentY+(surface.crouchStep&&allowCrouchStep?CROUCH_WINDOW_STEP_HEIGHT:MAX_STEP_HEIGHT);
       if(y<=surfaceLimit&&y>best)best=y;
@@ -483,10 +514,8 @@ export function createAuthoredWorldGeometry(def={}){
       if(surface.crouchStep&&!allow)return;
       if(best==null||y>best)best=y;
     };
-    for(const surface of STATIC_SUPPORTS)consider(surface);
-    for(const surface of NATURAL_SUPPORTS)consider(surface);
+    for(const surface of supportsNear(x,z,contact))consider(surface);
     for(const p of PYRAMID_PLAYER_COLLIDERS){const half=p.base/2,qx=clamp(x,p.x-half,p.x+half),qz=clamp(z,p.z-half,p.z+half);if(Math.hypot(x-qx,z-qz)>playerRadius)continue;const y=p.minY+p.h*(1-Math.max(Math.abs(qx-p.x),Math.abs(qz-p.z))/half);if(y>py+.015&&y<=limit+.001&&(best==null||y>best))best=y;}
-    for(const surface of BUILDING_SUPPORTS)consider(surface,false);
     return best;
   }
   

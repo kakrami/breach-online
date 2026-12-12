@@ -544,18 +544,20 @@ function reconcileBots(world,existing, blueBots, redBots, mode='tdm') {
   return makeBots(world,blueBots, redBots, mode).map((fresh) => {
     const old = prior.get(fresh.id);
     if (!old) return fresh;
-    const previousWeapon=safeBotWeapon(old.primaryWeapon||old.weapon||fresh.primaryWeapon),primaryWeapon=safeBotWeapon(fresh.primaryWeapon),weaponChanged=previousWeapon!==primaryWeapon,candidateX=clamp(finiteNumber(old.x,fresh.x),-world.geometry.ARENA_LIMIT,world.geometry.ARENA_LIMIT),candidateZ=clamp(finiteNumber(old.z,fresh.z),-world.geometry.ARENA_LIMIT,world.geometry.ARENA_LIMIT),candidateY=world.geometry.worldSupportHeight(candidateX,candidateZ,finiteNumber(old.y,fresh.y),false,.34),poseValid=!world.worldCollision.worldBlockedAt(candidateX,candidateZ,candidateY,PLAYER_HEIGHT,.34),x=poseValid?candidateX:fresh.x,z=poseValid?candidateZ:fresh.z,y=poseValid?candidateY:fresh.y;
+    // A stored FFA role includes the player offset from the original round.
+    const primaryWeapon=BOT_WEAPONS.includes(old.primaryWeapon)?old.primaryWeapon:fresh.primaryWeapon;
+    const candidateX=clamp(finiteNumber(old.x,fresh.x),-world.geometry.ARENA_LIMIT,world.geometry.ARENA_LIMIT),candidateZ=clamp(finiteNumber(old.z,fresh.z),-world.geometry.ARENA_LIMIT,world.geometry.ARENA_LIMIT),candidateY=world.geometry.worldSupportHeight(candidateX,candidateZ,finiteNumber(old.y,fresh.y),false,.34),poseValid=!world.worldCollision.worldBlockedAt(candidateX,candidateZ,candidateY,PLAYER_HEIGHT,.34),x=poseValid?candidateX:fresh.x,z=poseValid?candidateZ:fresh.z,y=poseValid?candidateY:fresh.y;
     return {
       ...fresh,
       ...old,
       id: fresh.id,
-      name: fresh.name,
+      name: !gameModeSpec(mode).teamBased && /^Bot [0-9]+$/.test(old.name) ? old.name : fresh.name,
       team: fresh.team,
       x,y,z,
       yaw: finiteNumber(old.yaw,fresh.yaw),aimYaw:finiteNumber(old.aimYaw,finiteNumber(old.yaw,fresh.aimYaw)),aimPitch:clamp(finiteNumber(old.aimPitch,0),-1.2,1.2),
-      ammo: weaponChanged?freshAmmo():normalizeAmmo(old.ammo),
-      equipment: normalizeEquipment(fresh.equipment),
-      tactical:safeTactical(fresh.tactical),lethal:safeLethal(fresh.lethal),
+      ammo: normalizeAmmo(old.ammo),
+      equipment: normalizeEquipment(old.equipment??fresh.equipment),
+      tactical:safeTactical(old.tactical??fresh.tactical),lethal:safeLethal(old.lethal??fresh.lethal),
       weapon: primaryWeapon,
       primaryWeapon,
       traversal:poseValid?old.traversal:null,ladder:poseValid?old.ladder:null,
@@ -1218,6 +1220,8 @@ export class GameRoom {
     }
     const rosterValid = botRosterMatchesConfig(this.world,stored, counts.blueBots, counts.redBots, mode);
     this.bots = reconcileBots(this.world,stored, counts.blueBots, counts.redBots, mode);
+    // A room may have slept between the lobby transition and its periodic save.
+    if(meta.match.status===MATCH_STATUS.WAITING)this.clearBotScores();
     if (!rosterValid) await this.ctx.storage.put("bots", this.bots);
     this.lastSimAt = Date.now();
     this.simAccumulatorMs = 0;
@@ -1253,14 +1257,50 @@ export class GameRoom {
 
   selectSpawn(mode,team,actors=[],index=0,excludeId='',now=Date.now()){
     this.pruneSpawnHistory(now);
-    const result=this.world.spawns.chooseSafeSpawn({
+    const {spawns,geometry,worldCollision}=this.world;
+    const active=actors.filter(a=>a&&!a.replaced&&(a.clientId||a.id)!==excludeId&&(a.hp??100)>0&&now>=(a.wastedUntil||0));
+    const clearance=Math.max(2*PLAYER_RADIUS+.1,finiteNumber(spawns.SPAWN_POLICY?.minActorSeparation,2.2));
+    const free=(x,y,z)=>active.every(a=>Math.hypot(x-a.x,z-a.z)>=clearance);
+    const options={
+      validAt:free,
       mode:normalizeGameMode(mode),team:normalizeTeam(team),actors,index,excludeId,now,
       recentDeaths:this.recentDeaths,recentSpawns:this.recentSpawns,recentGunfire:this.recentGunfire,recentExplosions:this.recentExplosions,
       projectiles:[...this.bullets.values()],throwables:[...this.throwables.values()],
       terrainHeight:this.world.geometry.terrainHeight,
       blockedAt:(x,z,y)=>this.world.worldCollision.worldBlockedAt(x,z,y,PLAYER_HEIGHT,PLAYER_RADIUS),
       lineOfSight:(spawn,actor)=>this.actorLineOfSight(spawn,actor,now),
-    });
+    };
+    let result=spawns.chooseSafeSpawn(options);
+    // The scoring helper returns an unvalidated default when no point qualifies.
+    // Keep authored starts first. For a full map, score reachable alternatives
+    // with the same exposure, recent death and team-distance rules.
+    if(!result?.detail){
+      const ffa=mode==='ffa'||mode==='moon';
+      const anchors=ffa?spawns.FFA_SPAWN_POINTS:spawns.TEAM_SPAWN_POINTS[normalizeTeam(team)];
+      for(const distance of [12,6,3]){
+        const extraPoints=[];
+        for(const [ax,az,offset=0] of anchors)for(let i=0;i<8;i++){
+          const dx=Math.cos(i*Math.PI/4)*distance,dz=Math.sin(i*Math.PI/4)*distance;
+          const x=ax+dx,z=az+dz;
+          if(Math.max(Math.abs(x),Math.abs(z))>geometry.ARENA_LIMIT-PLAYER_RADIUS||!free(x,0,z))continue;
+          let px=ax,pz=az,y=geometry.terrainHeight(ax,az)+offset,valid=true;
+          const steps=Math.ceil(distance/PLAYER_RADIUS);
+          for(let j=1;j<=steps;j++){
+            const nx=ax+dx*j/steps,nz=az+dz*j/steps;
+            const ny=geometry.worldSupportHeight(nx,nz,y,false,PLAYER_RADIUS);
+            if(!Number.isFinite(ny)||Math.abs(ny-y)>MAX_STEP_HEIGHT||
+               worldCollision.worldMoveBlockedAt(nx,nz,ny,px,pz,PLAYER_HEIGHT,PLAYER_RADIUS,y)){
+              valid=false;break;
+            }
+            px=nx;pz=nz;y=ny;
+          }
+          if(valid)extraPoints.push([x,z,y-geometry.terrainHeight(x,z)]);
+        }
+        if(extraPoints.length)result=spawns.chooseSafeSpawn({...options,extraPoints});
+        if(result?.detail)break;
+      }
+      if(!result?.detail)return null;
+    }
     const protectionMs=result.emergency?Math.max(0,finiteNumber(this.world.spawns.SPAWN_POLICY?.emergencyProtectionMs,0)):0;
     const spawn={x:result.x,y:result.y,z:result.z,yaw:finiteNumber(result.yaw,0),cluster:String(result.cluster||''),spawnProtectedUntil:protectionMs?now+protectionMs:0};this.noteSpawn(spawn,team,excludeId,now);return spawn;
   }
@@ -1293,6 +1333,8 @@ export class GameRoom {
 
   prepareRound(meta,now=Date.now()){
     this.clearMoonSupply(meta);
+    this.lastSimAt=now;
+    this.simAccumulatorMs=0;
     const old=meta.match,mode=matchMode(old);
     meta.match={...defaultMatchState(now,old),sessionId:crypto.randomUUID(),round:1,status:mode==='infection'?MATCH_STATUS.ACTIVE:MATCH_STATUS.WARMUP,startedAt:mode==='infection'?now:0,warmupEndsAt:mode==='infection'?0:now+MATCH_WARMUP_MS,mode,scoreLimit:old.scoreLimit,timeLimitMs:old.timeLimitMs,minimapRevealAll:!!old.minimapRevealAll,minimapDirectional:!!old.minimapDirectional};
     meta.match.cheatsUsed=mode!=='infection'&&this.liveSockets().some(socket=>socket.deserializeAttachment()?.godMode);
@@ -1300,11 +1342,13 @@ export class GameRoom {
     for(const socket of this.ctx.getWebSockets()){
       const p=socket.deserializeAttachment()||{};if(!p.clientId||p.replaced)continue;
       const team=gameModeSpec(mode).cooperative?'blue':matchUsesTeams(mode)&&p.pendingTeam?normalizeTeam(p.pendingTeam):normalizeTeam(p.team),spawn=this.selectSpawn(mode,team,assigned,index++,p.clientId,now);
+      if(!spawn)return false;
       const reset=spawnedPlayerState(p,spawn,team,now,{resetStats:true});Object.assign(reset,{matchSessionId:meta.match.sessionId,infected:false,primaryOwned:true,medkits:0,infectionRound:0,cash:INFECTION.startCash,armor:0,maxHp:100});if(mode==='infection')reset.team='blue';socket.serializeAttachment(reset);players.push(publicPlayer(reset));assigned.push(reset);
     }
     this.bots=[];let botSpawnIndex=index;
     for(const [team,count] of [['blue',meta.blueBots||0],['red',meta.redBots||0]])for(let i=0;i<count;i++){
       const spawn=this.selectSpawn(mode,team,[...assigned,...this.bots],botSpawnIndex,`bot-${team}-${i+1}`,now);
+      if(!spawn)return false;
       const bot=makeBot(this.world,team,i,mode,botSpawnIndex++,spawn);if(mode==='infection')bot.team='blue';this.bots.push(bot);
     }
     if(mode==='infection'){if(!this.infection.begin(meta,now,{publish:false}))return false;players.splice(0,players.length,...this.liveSockets().map(s=>publicPlayer(s.deserializeAttachment())));}
@@ -1312,6 +1356,10 @@ export class GameRoom {
     this.broadcast({t:'matchReset',match:publicMatchState(meta.match,now),lastResult:this.lastResultCache||null,players,bots:this.bots.map(publicBot),mapId:meta.mapId,customMapDefinition:this.roomCustomMapPayload(meta),customMapName:meta.customMap?.name||undefined,settings:normalizeWorldSettings(meta.settings),botConfig:{blueBots:meta.blueBots||0,redBots:meta.redBots||0,difficulty:safeBotDifficulty(meta.botDifficulty)},custom:this.isCustomMatch(meta)});
     if(mode==='infection')this.infection.field.sync();
     return true;
+  }
+
+  clearBotScores(){
+    for(const bot of this.bots||[])Object.assign(bot,{kills:0,deaths:0,multiKillCount:0,lastKillAt:0});
   }
 
   returnMatchToLobby(meta,now=Date.now()){
@@ -1326,6 +1374,7 @@ export class GameRoom {
       const team=gameModeSpec(mode).cooperative?'blue':matchUsesTeams(mode)&&p.pendingTeam?normalizeTeam(p.pendingTeam):normalizeTeam(p.team),support=this.world.geometry.worldSupportHeight(p.x,p.z,p.y,false);
       const reset=spawnedPlayerState(p,{x:p.x,y:support,z:p.z},team,now,{resetStats:true});Object.assign(reset,{matchSessionId:meta.match.sessionId,infected:false,primaryOwned:true,medkits:0,cash:INFECTION.startCash,maxHp:100,armor:0,infectionRound:0});if(mode==='infection')reset.team='blue';socket.serializeAttachment(reset);players.push(publicPlayer(reset));
     }
+    this.clearBotScores();
     if(mode==='infection'){for(const bot of this.bots)Object.assign(bot,{infected:false,team:'blue',hp:100,maxHp:100,primaryOwned:true,medkits:0,armor:0,infectionRound:0});}
     if(gameModeSpec(mode).cooperative){this.bots=[];this.broadcast({t:'bots',bots:[],config:{blueBots:0,redBots:0,difficulty:safeBotDifficulty(meta.botDifficulty)}});}
     this.matchDirty=true;
@@ -1439,7 +1488,9 @@ export class GameRoom {
     this.bots=[];this.bullets.clear();this.throwables.clear();this.smokeClouds.clear();this.killstreakEffects.length=0;
     const assigned=[];
     for(const socket of sockets){
-      const player=socket.deserializeAttachment(),spawn=this.selectSpawn('zombies','blue',assigned,assigned.length,player.clientId,now),reset=spawnedPlayerState(player,spawn,'blue',now);
+      const player=socket.deserializeAttachment(),spawn=this.selectSpawn('zombies','blue',assigned,assigned.length,player.clientId,now);
+      if(!spawn){this.returnMatchToLobby(meta,now);return;}
+      const reset=spawnedPlayerState(player,spawn,'blue',now);
       socket.serializeAttachment(reset);assigned.push(reset);this.broadcast({t:'respawn',player:publicPlayer(reset)});
     }
     this.fillZombieWave(meta,now);this.matchDirty=true;
@@ -1451,7 +1502,9 @@ export class GameRoom {
     let changed=this.bots.length!==oldLength;
     const humans=this.liveSockets().map(socket=>socket.deserializeAttachment()),rules=zombieWaveSpec(match.wave,humans.length);
     while(this.bots.length<MAX_ACTIVE_ZOMBIES&&match.waveSpawned<match.waveTotal){
-      const index=match.waveSpawned++,id=`bot-zombie-${match.wave}-${index+1}`,spawn=this.selectSpawn('ffa','red',[...humans,...this.bots],index,id,now);
+      const index=match.waveSpawned,id=`bot-zombie-${match.wave}-${index+1}`,spawn=this.selectSpawn('ffa','red',[...humans,...this.bots],index,id,now);
+      if(!spawn)break;
+      match.waveSpawned++;
       const bot=makeBot(this.world,'red',index,'zombies',index,spawn);
       Object.assign(bot,{id,name:`Zombie ${index+1}`,zombie:true,maxHp:rules.health,hp:rules.health,nextMeleeAt:now+700,attackAt:0,equipment:{flash:0,smoke:0,sticky:0,frag:0}});
       if(match.wave%5===0&&index===0){const boss=bossSpec(bossKindForWave(match.wave),match.wave,humans.length);Object.assign(bot,{bossKind:boss.kind,bossPhase:'chase',bossPhaseStartedAt:now,bossPhaseEndsAt:0,bossAttackYaw:0,bossAttackWidth:boss.width,bossAttackDistance:0,weakpointUntil:0,boss:true,bossTier:boss.tier,bossScale:1.3+boss.tier*.04,name:`${boss.kind==='ravager'?'Ravager':'Abomination'} ${boss.tier}`,maxHp:boss.health,hp:boss.health,telegraphUntil:0,bossAttackReach:boss.reach,bossWindupMs:boss.windupMs});}
@@ -1473,8 +1526,11 @@ export class GameRoom {
     const match=meta.match,mode=matchMode(match),spec=gameModeSpec(mode);
     if(match.status===MATCH_STATUS.WAITING)return;
     if(match.status===MATCH_STATUS.WARMUP&&match.warmupEndsAt&&now>=match.warmupEndsAt){
+      // The elapsed warmup interval belongs entirely to the frozen phase.
+      this.lastSimAt=now;
+      this.simAccumulatorMs=0;
       Object.assign(match,{status:MATCH_STATUS.ACTIVE,startedAt:now,endsAt:spec.timeLimitMs>0?now+match.timeLimitMs:0,warmupEndsAt:0,winner:'',winnerId:'',winnerName:'',reason:'',updatedAt:now});
-      for(const socket of this.ctx.getWebSockets()){const p=socket.deserializeAttachment()||{};if(!p.clientId||p.replaced)continue;socket.serializeAttachment({...p,lastStateAt:now,lastVerticalAt:now,lastGroundedAt:now,movementClockAt:now,moveBudgetSec:MOVE_BUDGET_INITIAL_SEC,moveSpeed:0,verticalVelocity:0,serverGrounded:true,knockVelocityX:0,knockVelocityZ:0,traversal:null,ladder:null});}
+      for(const socket of this.ctx.getWebSockets()){const p=socket.deserializeAttachment()||{};if(!p.clientId||p.replaced)continue;socket.serializeAttachment({...p,lastStateAt:now,lastVerticalAt:now,lastGroundedAt:now,movementClockAt:now,lastMovementClientAt:now,moveBudgetSec:MOVE_BUDGET_INITIAL_SEC,moveSpeed:0,verticalVelocity:0,serverGrounded:true,knockVelocityX:0,knockVelocityZ:0,traversal:null,ladder:null});}
       if(mode==='infection')this.beginInfectionRound(meta,now);else if(spec.cooperative)this.beginZombieWave(meta,now);
       this.matchDirty=true;this.broadcastMatch(meta,now);return;
     }
@@ -1708,6 +1764,7 @@ export class GameRoom {
     const spawnActors=[...liveMembers.map(({attachment})=>attachment),...(this.bots||[])];
     const preservePosition=!!preserved&&matchPreservesReconnectPosition(meta.match);
     const spawn = preservePosition?preserved:(matchAllowsLobbyEdits(meta.match)?spawnForMode(this.world,mode,joinTeam,!gameModeSpec(mode).teamBased?liveMembers.length:requestedTeamCount):this.selectSpawn(mode,joinTeam,spawnActors,liveMembers.length,clientId,fetchNow));
+    if(!spawn)return json(request,this.env,{error:"No clear spawn available. Try again shortly."},409);
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
@@ -2129,8 +2186,12 @@ export class GameRoom {
       meta.mapId=nextMapId;
       meta.settings=normalizeWorldSettings({...setup.settings,mod:mode==='moon'?'moon':'normal'});meta.blueBots=gameModeSpec(mode).cooperative?0:blueBots;meta.redBots=gameModeSpec(mode).cooperative?0:redBots;meta.botDifficulty=safeBotDifficulty(setup.bots.difficulty);meta.match=defaultMatchState(now,rules);
       if(setup.loadout&&typeof setup.loadout==='object'){const base=normalizeLoadout(me),classes=normalizeLoadoutClasses(setup.loadoutClasses??me.loadoutClasses,base),classId=normalizeLoadoutClassId(setup.classId??me.activeClassId),next=normalizeLoadout(setup.loadout,loadoutClassById(classes,classId,base)),idx=classes.findIndex(item=>item.id===classId);if(idx>=0)classes[idx]={...classes[idx],...next};me.loadoutClasses=classes;me.pendingClassId=classId;me.pendingLoadout=next;}me.killstreakSelection=normalizeKillstreakSelection(setup.killstreakSelection??me.killstreakSelection);socket.serializeAttachment(me);
-      this.prepareRound(meta,now);
-      if(mode==='infection'&&meta.match.infectionWaitReason==='safe_spawns'){
+      const ready=this.prepareRound(meta,now);
+      if(!ready&&mode!=='infection'){
+        this.bots=makeBots(this.world,meta.blueBots,meta.redBots,mode);
+        this.returnMatchToLobby(meta,now);
+        this.broadcast({t:'notice',tone:'error',text:'No clear starting positions. Reduce the roster or choose another map.'});
+      }else if(mode==='infection'&&(!ready||meta.match.infectionWaitReason==='safe_spawns')){
         this.returnMatchToLobby(meta,now);
         this.broadcast({t:'infectionStartBlocked',message:'This map cannot safely fit this Infection roster. Choose another map or reduce participants.'});
       }
@@ -2352,10 +2413,16 @@ export class GameRoom {
     const previousMovementClock=finiteNumber(me.movementClockAt,finiteNumber(me.lastStateAt,now));
     const elapsed=clamp((now-previousMovementClock)/1000,0,MAX_STATE_ELAPSED_SEC),movementClockAt=Math.max(previousMovementClock,now);
     const previousClientClock=finiteNumber(me.lastMovementClientAt,previousMovementClock);
-    const requestedClientClock=finiteNumber(payload.at,previousClientClock);
-    const movementClientAt=clamp(requestedClientClock,previousClientClock,now+MAX_CLIENT_COMBAT_CLOCK_LEAD_MS);
+    const requestedClientClock=finiteNumber(payload.at,now);
+    // Bound the sample timeline to one catch-up window. Ordered samples can
+    // advance it even at identical arrival times. No packet can rewind it.
+    const earliest=now-MAX_STATE_ELAPSED_SEC*1000;
+    const movementClientAt=Math.max(previousClientClock,clamp(requestedClientClock,earliest,now+MAX_CLIENT_COMBAT_CLOCK_LEAD_MS));
     const clientElapsed=clamp((movementClientAt-previousClientClock)/1000,0,MAX_STATE_ELAPSED_SEC);
-    const budgetElapsed=Math.max(elapsed,clientElapsed);
+    // Credit each interval once, including a queued burst after a stall.
+    const budgetElapsed=clientElapsed;
+    const previousVerticalAt=finiteNumber(me.lastVerticalAt,now);
+    const verticalAt=Math.max(previousVerticalAt,movementClientAt);
     if(me.traversal){
       const desiredY=finiteNumber(payload.y,me.y),error=Math.hypot(desiredX-me.x,desiredY-me.y,desiredZ-me.z);
       return {corrected:error>.18,verticalCorrected:false,reason:error>.18?'traversal_divergence':'',horizontalError:error,verticalError:0,speedViolation:false,player:{...me,lastStateAt:now,movementClockAt,lastMovementClientAt:movementClientAt,yaw:finiteNumber(payload.yaw,me.yaw),pitch:clamp(finiteNumber(payload.pitch,me.pitch),-1.4,1.4),ads:false,adsAmount:0,moveSpeed:0}};
@@ -2453,7 +2520,7 @@ export class GameRoom {
     const currentVerticalVelocity = finiteNumber(me.verticalVelocity, 0);
     let serverGrounded = me.serverGrounded !== false && Math.abs(me.y - startSupport) <= 0.28;
     if (!serverGrounded && currentVerticalVelocity <= 0 && Math.abs(me.y - startSupport) <= 0.08) serverGrounded = true;
-    let lastGroundedAt=Math.max(0,finiteNumber(me.lastGroundedAt,serverGrounded?now:0));if(serverGrounded)lastGroundedAt=now;
+    let lastGroundedAt=Math.max(0,finiteNumber(me.lastGroundedAt,serverGrounded?verticalAt:0));if(serverGrounded)lastGroundedAt=verticalAt;
     const solidActors = this.solidActors(me.clientId, now);
     const horizontal = sweepHorizontalMovement({
       x:me.x,y:me.y,z:me.z,dx,dz,grounded:serverGrounded,arenaLimit:this.world.geometry.ARENA_LIMIT,followDrop:GROUND_FOLLOW_DROP,
@@ -2466,7 +2533,7 @@ export class GameRoom {
     const rawRequestedY = finiteNumber(payload.y, me.y);
     const incomingJumpSeq = Math.max(0, Math.floor(finiteNumber(payload.jumpSeq, 0)));
     const previousJumpSeq = Math.max(0, Math.floor(finiteNumber(me.lastJumpSeq, 0)));
-    const coyoteEligible=!followsSupport&&currentVerticalVelocity<=0&&now-lastGroundedAt<=SERVER_COYOTE_TIME_MS;
+    const coyoteEligible=!followsSupport&&currentVerticalVelocity<=0&&lastGroundedAt>0&&verticalAt-lastGroundedAt<=SERVER_COYOTE_TIME_MS;
     const jumpRequested = incomingJumpSeq > previousJumpSeq && ((serverGrounded && followsSupport)||coyoteEligible);
     const gravity = settings.movement.gravity;
     const jumpSpeed = Math.sqrt(2 * gravity * settings.movement.jumpHeight);
@@ -2477,23 +2544,30 @@ export class GameRoom {
     if (jumpRequested) {
       y = followsSupport ? walkY : me.y;
       verticalVelocity = jumpSpeed;
+      lastGroundedAt = 0;
       serverGrounded = false;
       followsSupport = false;
     } else if (serverGrounded && followsSupport) {
       y = walkY;
       verticalVelocity = 0;
-      serverGrounded = true;lastGroundedAt=now;
+      serverGrounded = true;lastGroundedAt=verticalAt;
     } else {
       serverGrounded = false;
-      let verticalRemaining=clamp((now-finiteNumber(me.lastVerticalAt,now))/1000,0,SERVER_VERTICAL_MAX_CATCHUP_SEC);
+      let verticalRemaining=clamp((verticalAt-previousVerticalAt)/1000,0,SERVER_VERTICAL_MAX_CATCHUP_SEC);
       while(verticalRemaining>1e-6&&!serverGrounded){
         const step=Math.min(1/60,verticalRemaining),verticalStep=advanceVerticalMotion(y,verticalVelocity,gravity,step),ceiling=this.world.geometry.resolveCeilingCollision(y,verticalStep.y,x,z,playerHeight);
         y=ceiling.y;ceilingHit=ceilingHit||ceiling.hit;verticalVelocity=ceiling.hit&&verticalStep.velocity>0?0:verticalStep.velocity;verticalRemaining-=step;
-        const support=this.world.geometry.worldSupportHeight(x,z,y);if(y<=support+.025&&verticalVelocity<=0){y=support;verticalVelocity=0;serverGrounded=true;lastGroundedAt=now;break;}
+        const support=this.world.geometry.worldSupportHeight(x,z,y);if(y<=support+.025&&verticalVelocity<=0){y=support;verticalVelocity=0;serverGrounded=true;lastGroundedAt=verticalAt;break;}
       }
-      if(!serverGrounded){
+      // A buffered press sends takeoff on the landing frame. Confirm the
+      // landing through server physics before accepting that new sequence.
+      if(serverGrounded&&incomingJumpSeq>previousJumpSeq&&payload.grounded===false){
+        verticalVelocity=jumpSpeed;
+        lastGroundedAt=0;
+        serverGrounded=false;
+      }else if(!serverGrounded){
         const ground=this.world.geometry.worldSupportHeight(x,z,y),clientGrounded=payload.grounded===true,closeEnoughToLand=clientGrounded&&verticalVelocity<=0&&rawRequestedY<=ground+.14&&y-ground<=GROUND_FOLLOW_DROP;
-        if(closeEnoughToLand){y=ground;verticalVelocity=0;serverGrounded=true;lastGroundedAt=now;}
+        if(closeEnoughToLand){y=ground;verticalVelocity=0;serverGrounded=true;lastGroundedAt=verticalAt;}
       }
     }
 
@@ -2505,7 +2579,7 @@ export class GameRoom {
     // to reconcile. Only real position divergence is sent back.
     const corrected = verticalCorrected || horizontalError > 0.10 || (speedViolation && horizontalError > 0.10);
     const actualTravel = Math.hypot(x - me.x, z - me.z);
-    const sampleElapsed=Math.max(elapsed,clientElapsed);
+    const sampleElapsed=clientElapsed;
 
     return {
       corrected,
@@ -2535,7 +2609,7 @@ export class GameRoom {
         verticalVelocity,
         knockVelocityX,
         knockVelocityZ,
-        lastVerticalAt: now,
+        lastVerticalAt: verticalAt,
         lastJumpSeq: Math.max(previousJumpSeq, incomingJumpSeq),
         lastStateAt: now,
         movementClockAt,
@@ -2667,8 +2741,11 @@ export class GameRoom {
       const team = player.pendingTeam ? normalizeTeam(player.pendingTeam) : normalizeTeam(player.team),mode=matchMode(this.metaCache?.match);
       const actors=[...this.ctx.getWebSockets().map(s=>s.deserializeAttachment()||{}),...(this.bots||[])];
       const spawn=this.selectSpawn(mode,team,actors,Math.floor(Math.random()*this.world.spawns.spawnPointCount(mode,team)),player.clientId,now);
+      if(!spawn)continue;
       const respawned=spawnedPlayerState(player,spawn,team,now);
-      socket.serializeAttachment(respawned);this.recordCombatPose(respawned,now);
+      socket.serializeAttachment(respawned);
+      this.combatHistory.delete(respawned.clientId);
+      this.recordCombatPose(respawned,now);
       this.broadcast({ t: "respawn", player: publicPlayer(respawned) });
     }
   }
@@ -2724,7 +2801,10 @@ export class GameRoom {
         if(bot.zombie||mode==='infection')continue;
         if (now >= bot.wastedUntil) {
           const actors=[...humans.map(({target})=>target),...this.bots],spawn=this.selectSpawn(mode,bot.team,actors,i+Math.floor(Math.random()*this.world.spawns.spawnPointCount(mode,bot.team)),bot.id,now),primary=safeBotWeapon(bot.primaryWeapon||bot.weapon),tactical=safeTactical(bot.tactical),lethal=safeLethal(bot.lethal);
-          Object.assign(bot,spawn,{actorDetour:null,botAirborne:false,hp:100,wastedUntil:0,regenAt:0,velocityX:0,velocityZ:0,moveSpeed:0,sprinting:false,ads:false,weapon:primary,primaryWeapon:primary,ammo:freshAmmo(),equipment:freshEquipment(tactical,lethal),tactical,lethal,reloadAt:0,reloadWeapon:'',flashUntil:0,flashSpin:0,traversal:null,ladder:null,targetId:'',targetLockUntil:0,reactionReadyAt:0,aimYaw:finiteNumber(spawn.yaw,0),aimPitch:0,aimNoiseYaw:0,aimNoisePitch:0,aimNoiseUntil:0,burstShotsLeft:0,burstPauseUntil:0,fireHeat:0,fireHeatAt:0,combatRecoverUntil:0,nextEquipmentAt:now+botEquipmentDelay(profile),navX:spawn.x,navZ:spawn.z,navUntil:0,navNodeIndex:-1,lastMovedAt:now,lastSeenTargetId:'',lastSeenAt:0,lastKnownX:spawn.x,lastKnownZ:spawn.z,patrolX:spawn.x,patrolZ:spawn.z,patrolUntil:0,patrolNodeIndex:-1});
+          if(!spawn)continue;
+          // A route is local to one life and its starting position.
+          Object.assign(bot,spawn,{routePath:[],routeCheckAt:0,moveFacingYaw:spawn.yaw,actorDetour:null,botAirborne:false,hp:100,wastedUntil:0,regenAt:0,velocityX:0,velocityZ:0,moveSpeed:0,sprinting:false,ads:false,weapon:primary,primaryWeapon:primary,ammo:freshAmmo(),equipment:freshEquipment(tactical,lethal),tactical,lethal,reloadAt:0,reloadWeapon:'',flashUntil:0,flashSpin:0,traversal:null,ladder:null,targetId:'',targetLockUntil:0,reactionReadyAt:0,aimYaw:finiteNumber(spawn.yaw,0),aimPitch:0,aimNoiseYaw:0,aimNoisePitch:0,aimNoiseUntil:0,burstShotsLeft:0,burstPauseUntil:0,fireHeat:0,fireHeatAt:0,combatRecoverUntil:0,nextEquipmentAt:now+botEquipmentDelay(profile),navX:spawn.x,navZ:spawn.z,navUntil:0,navNodeIndex:-1,lastMovedAt:now,lastSeenTargetId:'',lastSeenAt:0,lastKnownX:spawn.x,lastKnownZ:spawn.z,patrolX:spawn.x,patrolZ:spawn.z,patrolUntil:0,patrolNodeIndex:-1});
+          this.combatHistory.delete(bot.id);
           this.broadcast({t:'respawn',player:publicBot(bot)});
         }
         continue;
@@ -2766,7 +2846,13 @@ export class GameRoom {
         continue;
       }
 
-      const solidActors=this.solidActors(bot.id,now);let navigationDrop=false;
+      // Reuse the tick's player snapshot in modes where health cannot
+      // change until the simulation processes projectiles after this pass.
+      const solidActors=bot.zombie||mode==='infection'?this.solidActors(bot.id,now):[
+        ...humans.map(h=>h.target),
+        ...this.bots.filter(b=>b!==bot&&b.hp>0&&now>=(b.wastedUntil||0))
+      ];
+      let navigationDrop=false;
       const tryTraverse=(ax,az)=>{
         if(bot.boss)return false;
         const len=Math.hypot(ax,az);if(len<.2||bot.traversal||bot.ladder)return false;
@@ -2850,11 +2936,11 @@ export class GameRoom {
       const targetCandidates=[];
       const consider=(kind,target,socket=null)=>{
         if(!target||target.hp<=0||combatantsAreFriendly(mode,bot.id,bot.team,target.id||target.clientId,target.team)||target.id===bot.id||target.clientId===bot.id)return;
-        const tx=finiteNumber(target.x,0),tz=finiteNumber(target.z,0),dx=tx-bot.x,dz=tz-bot.z,d2=dx*dx+dz*dz,id=String(target.clientId||target.id||'');targetCandidates.push({kind,target,socket,id,dx,dz,d2,botX:bot.x,botZ:bot.z,visible:this.actorLineOfSight(bot,target,now)&&(mode!=='infection'||(d2<85*85&&(-Math.sin(bot.yaw)*dx-Math.cos(bot.yaw)*dz)/Math.max(.01,Math.sqrt(d2))>-.25))});
+        const tx=finiteNumber(target.x,0),tz=finiteNumber(target.z,0),dx=tx-bot.x,dz=tz-bot.z,d2=dx*dx+dz*dz,id=String(target.clientId||target.id||'');targetCandidates.push({kind,target,socket,id,dx,dz,d2,botX:bot.x,botZ:bot.z,visible:mode!=='infection'||(d2<85*85&&(-Math.sin(bot.yaw)*dx-Math.cos(bot.yaw)*dz)/Math.max(.01,Math.sqrt(d2))>-.25)});
       };
       for(const h of humans)consider('human',h.target,h.socket);
       for(const other of this.bots){if(other===bot||other.hp<=0||now<(other.wastedUntil||0))continue;consider('bot',other,null);}
-      const nearest=chooseVisibleBotTarget(targetCandidates,bot.targetId,bot.targetLockUntil,now);
+      const nearest=chooseVisibleBotTarget(targetCandidates,bot.targetId,bot.targetLockUntil,now,item=>this.actorLineOfSight(bot,item.target,now));
       if(mode==='infection'&&!bot.infected){
         const entry={actor:bot,socket:null};
         if(nearest&&nearest.d2<18*18&&nearest.d2>3*3){bot.aimYaw=Math.atan2(-nearest.dx,-nearest.dz);bot.aimPitch=.05;this.infection.action(entry,'frost',now);}
@@ -2872,8 +2958,15 @@ export class GameRoom {
         if(!memoryActive){bot.targetId='';bot.reactionReadyAt=0;bot.burstShotsLeft=0;if(!bot.infected&&(bot.ammo[botWeapon]||0)<resolvedWeapon.mag*.42&&!bot.reloadAt)startReload(bot,botWeapon,weaponSettings);}
         if(!memoryActive&&(now>=finiteNumber(bot.patrolUntil,0)||Math.hypot(bot.patrolX-bot.x,bot.patrolZ-bot.z)<1.2)){
           let picked=false,bestNode=null;
+          // Spread idle teammates over different destinations. A bot with a
+          // target or an expired patrol no longer reserves its previous node.
+          const taken=new Set();
+          if(matchUsesTeams(mode))for(const peer of this.bots){
+            if(peer!==bot&&peer.team===bot.team&&peer.hp>0&&!peer.targetId&&
+               peer.patrolUntil>now&&peer.patrolNodeIndex>=0)taken.add(peer.patrolNodeIndex);
+          }
           for(let nodeIndex=0;nodeIndex<flowNodes.length;nodeIndex++){
-            if(nodeIndex===bot.patrolNodeIndex)continue;
+            if(nodeIndex===bot.patrolNodeIndex||taken.has(nodeIndex))continue;
             const node=flowNodes[nodeIndex],px=node.x,pz=node.z,py=this.world.geometry.worldSupportHeight(px,pz,bot.y),distance=Math.hypot(px-bot.x,pz-bot.z);
             if(distance<11||distance>62||this.world.worldCollision.worldBlockedAt(px,pz,py,PLAYER_HEIGHT*actorScale(bot),bot.boss?PLAYER_RADIUS*actorScale(bot):.34))continue;
             if(!this.world.serverCollision.actorHasLineOfSight(bot,{x:px,y:py,z:pz}))continue;
@@ -2884,10 +2977,13 @@ export class GameRoom {
             const angle=Math.random()*Math.PI*2,distance=12+Math.random()*26,px=clamp(bot.x+Math.cos(angle)*distance,-this.world.geometry.ARENA_LIMIT+2,this.world.geometry.ARENA_LIMIT-2),pz=clamp(bot.z+Math.sin(angle)*distance,-this.world.geometry.ARENA_LIMIT+2,this.world.geometry.ARENA_LIMIT-2),py=this.world.geometry.worldSupportHeight(px,pz,bot.y);
             if(!this.world.worldCollision.worldBlockedAt(px,pz,py,PLAYER_HEIGHT*actorScale(bot),bot.boss?PLAYER_RADIUS*actorScale(bot):.34)){bot.patrolX=px;bot.patrolZ=pz;bot.patrolNodeIndex=-1;picked=true;}
           }
+          if(!picked)bot.patrolNodeIndex=-1;
           bot.patrolUntil=now+BOT_PATROL_MIN_MS+Math.random()*(BOT_PATROL_MAX_MS-BOT_PATROL_MIN_MS);
         }
         const goalX=memoryActive?finiteNumber(bot.lastKnownX,bot.x):finiteNumber(bot.patrolX,bot.x),goalZ=memoryActive?finiteNumber(bot.lastKnownZ,bot.z):finiteNumber(bot.patrolZ,bot.z),distance=Math.hypot(goalX-bot.x,goalZ-bot.z),speed=(memoryActive?settings.movement.runSpeed*.72:settings.movement.walkSpeed*.68)*profile.moveWalk;
         if(distance>.65)moveToward(goalX,goalZ,speed,.65);else if(memoryActive){bot.lastSeenAt=0;bot.lastSeenTargetId='';bot.targetId='';}
+        // Route and detour steps can turn without changing the final goal.
+        if(bot.moveSpeed>.1)bot.moveFacingYaw=Math.atan2(-bot.velocityX,-bot.velocityZ);
         const desiredBody=Number.isFinite(Number(bot.moveFacingYaw))?bot.moveFacingYaw:bot.yaw;bot.yaw=botApproachAngle(bot.yaw,desiredBody,Math.PI*2.2*dt);bot.aimYaw=botApproachAngle(bot.aimYaw,bot.yaw,Math.PI*1.8*dt);bot.aimPitch=botApproachValue(bot.aimPitch,0,1.7*dt);
         continue;
       }

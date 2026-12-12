@@ -188,7 +188,9 @@ export function createAuthoredServerCollision(world){
     const fx = finite(from?.x), fz = finite(from?.z), tx = finite(to?.x), tz = finite(to?.z);
     const fy = finite(from?.y, terrainHeight(fx, fz)) + 1.28;
     const ty = finite(to?.y, terrainHeight(tx, tz)) + 1.08;
-    return segmentFirstWorldOcclusionT(fx, fy, fz, tx, ty, tz) == null;
+    // Visibility only needs a boolean. A solid obstruction ends the query.
+    return segmentFirstObstacleT(fx,fy,fz,tx,ty,tz)==null &&
+      segmentTerrainFirstT(fx,fy,fz,tx,ty,tz,.35)==null;
   }
   return {projectileSegmentHitZone,segmentFirstObstacleT,segmentFirstWorldHitT,segmentFirstWorldOcclusionT,blastHasLineOfSight,segmentHitsObstacle,actorHasLineOfSight};
 }

@@ -40,15 +40,20 @@ export function targetThreatScore(candidate,currentTargetId=''){
   return score;
 }
 
-export function chooseVisibleBotTarget(candidates,currentTargetId='',lockUntil=0,now=Date.now()){
+export function chooseVisibleBotTarget(candidates,currentTargetId='',lockUntil=0,now=Date.now(),canSee=()=>true){
   const visible=(candidates||[]).filter(item=>item?.visible);
   if(!visible.length)return null;
   for(const item of visible){item.id=String(item.id||item.target?.clientId||item.target?.id||'');item.score=targetThreatScore(item,currentTargetId);}
   visible.sort((a,b)=>a.score-b.score);
+  // Score first, then test visibility only until a winner is known.
   const current=visible.find(item=>item.id===String(currentTargetId||''));
-  if(current&&now<finite(lockUntil,0))return current;
-  if(current&&visible[0]!==current&&visible[0].score>current.score-5.5)return current;
-  return visible[0];
+  const keep=current&&canSee(current);
+  if(keep&&now<finite(lockUntil,0))return current;
+  for(const item of visible){
+    if(keep&&(item===current||item.score>current.score-5.5))return current;
+    if(item!==current&&canSee(item))return item;
+  }
+  return null;
 }
 
 export function botReactionDelay(profile,random=Math.random){const p=profile||BOT_DIFFICULTIES.normal;return Math.max(0,Math.round(finite(p.reactionBase,180)+random()*finite(p.reactionJitter,140)));}

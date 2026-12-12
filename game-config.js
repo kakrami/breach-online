@@ -1,5 +1,5 @@
-export const APP_VERSION = '2.25.0';
-export const BUILD_ID = '20261212T132302Z';
+export const APP_VERSION = '2.27.0';
+export const BUILD_ID = '20261212T145559Z';
 export const PROTOCOL_VERSION = 115;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -186,8 +186,8 @@ export function weaponZoneDamageScale(weapon,zone='upper'){
 }
 
 export const MOVEMENT_FEEL = Object.freeze({
-  groundAcceleration:58,
-  groundBraking:78,
+  groundAcceleration:80,
+  groundBraking:108,
   airAcceleration:16,
   coyoteTimeMs:105,
   jumpBufferMs:130,
