@@ -24,7 +24,10 @@ export function createAuthoredServerCollision(world){
   ];
   
   const finite = (value, fallback = 0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
-  const cellKey = (x, y, z) => `${x},${y},${z}`;
+  // Pack common grid coordinates without allocating a string per lookup.
+  // Keep the full key for outlying custom-map cells.
+  const cellKey = (x, y, z) => x>=-512&&x<512&&y>=-512&&y<512&&z>=-512&&z<512
+    ? (x+512)*1048576+(y+512)*1024+z+512 : `${x},${y},${z}`;
   const normalizeRot=v=>{let r=finite(v)%360;if(r<0)r+=360;return r;};
   function boxAabb(o){const a=normalizeRot(o.rot||0)*Math.PI/180,c=Math.abs(Math.cos(a)),sn=Math.abs(Math.sin(a)),hx=o.w/2*c+o.d/2*sn,hz=o.w/2*sn+o.d/2*c;return{minX:o.x-hx,maxX:o.x+hx,minZ:o.z-hz,maxZ:o.z+hz};}
   function segmentOrientedBoxFirstT(x1,y1,z1,x2,y2,z2,o,minY,maxY,r=0){const a=-normalizeRot(o.rot||0)*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),rot=(x,z)=>{const dx=x-o.x,dz=z-o.z;return{x:dx*c-dz*sn,z:dx*sn+dz*c};},p1=rot(x1,z1),p2=rot(x2,z2);return segmentAabbFirstT(p1.x,y1,p1.z,p2.x,y2,p2.z,-o.w/2-r,o.w/2+r,minY-r,maxY+r,-o.d/2-r,o.d/2+r);}
@@ -50,7 +53,7 @@ export function createAuthoredServerCollision(world){
         minZ = obstacle.z - obstacle.r; maxZ = obstacle.z + obstacle.r;
       }
       const maxY=Number.isFinite(obstacle.maxY)?obstacle.maxY:baseY+obstacle.h;
-      const entry = { obstacle, baseY, maxY, minX, maxX, minZ, maxZ };
+      const entry = { visit:0, obstacle, baseY, maxY, minX, maxX, minZ, maxZ };
       if(['rock','trunk','crown','bush','round'].includes(obstacle.type)&&maxY>baseY)
         entry.cover=coverPlanes(obstacle.type,obstacle.r,maxY-baseY);
       const minCX = Math.floor(minX / CELL_SIZE), maxCX = Math.floor(maxX / CELL_SIZE);
@@ -67,20 +70,10 @@ export function createAuthoredServerCollision(world){
     return grid;
   }
   
-  function collisionCandidates(minX, maxX, minY, maxY, minZ, maxZ) {
-    const grid = ensureCollisionIndex();
-    const minCX = Math.floor(minX / CELL_SIZE), maxCX = Math.floor(maxX / CELL_SIZE);
-    const minCY = Math.floor(minY / CELL_HEIGHT), maxCY = Math.floor(maxY / CELL_HEIGHT);
-    const minCZ = Math.floor(minZ / CELL_SIZE), maxCZ = Math.floor(maxZ / CELL_SIZE);
-    const results = [], seen = new Set();
-    for (let cx = minCX; cx <= maxCX; cx += 1) for (let cy = minCY; cy <= maxCY; cy += 1) for (let cz = minCZ; cz <= maxCZ; cz += 1) {
-      const list = grid.get(cellKey(cx, cy, cz));
-      if (!list) continue;
-      for (const entry of list) if (!seen.has(entry)) { seen.add(entry); results.push(entry); }
-    }
-    return results;
-  }
-  
+  // Synchronous queries share a per-world visit stamp. An obstacle can
+  // occupy several cells, but gets tested only once per segment.
+  let queryId=0;
+
   function projectileSegmentHitZone(target, x1, y1, z1, x2, y2, z2, projectileRadius = 0) {
     const tx = finite(target?.x), tz = finite(target?.z);
     const ty = finite(target?.y, terrainHeight(tx, tz));
@@ -121,18 +114,43 @@ export function createAuthoredServerCollision(world){
     return null;
   }
   
-  function segmentFirstObstacleT(x1, y1, z1, x2, y2, z2, radius = 0) {
+  function segmentFirstObstacleT(x1, y1, z1, x2, y2, z2, radius = 0, anyHit = false) {
     const r = Math.max(0, finite(radius, 0)), minX = Math.min(x1, x2)-r, maxX = Math.max(x1, x2)+r, minY = Math.min(y1, y2)-r, maxY = Math.max(y1, y2)+r, minZ = Math.min(z1, z2)-r, maxZ = Math.max(z1, z2)+r;
-    let best = null;
-    for (const entry of collisionCandidates(minX, maxX, minY, maxY, minZ, maxZ)) {
-      if(!r&&(entry.maxX<minX||entry.minX>maxX||entry.maxZ<minZ||entry.minZ>maxZ||entry.maxY<minY||entry.baseY>maxY))continue;
-      const obstacle = entry.obstacle;
-      let t = null;
-      if (obstacle.type === 'box') t = segmentOrientedBoxFirstT(x1,y1,z1,x2,y2,z2,obstacle,entry.baseY,entry.maxY,r);
-      else if (obstacle.type === 'pyramid') t = segmentPyramidFirstT(x1, y1, z1, x2, y2, z2, obstacle.x, obstacle.z, obstacle.base+2*r, obstacle.h+r, entry.baseY-r, entry.maxY+r);
-      else if (entry.cover) t = segmentCoverFirstT(x1,y1,z1,x2,y2,z2,entry,r);
-      else t = segmentCylinderFirstT(x1, y1, z1, x2, y2, z2, obstacle.x, obstacle.z, obstacle.r+r, entry.baseY-r, entry.maxY+r);
-      if (t != null && (best == null || t < best)) best = t;
+    const grid = ensureCollisionIndex();
+    const minCX = Math.floor(minX / CELL_SIZE), maxCX = Math.floor(maxX / CELL_SIZE);
+    const minCY = Math.floor(minY / CELL_HEIGHT), maxCY = Math.floor(maxY / CELL_HEIGHT);
+    const minCZ = Math.floor(minZ / CELL_SIZE), maxCZ = Math.floor(maxZ / CELL_SIZE);
+    const stamp=++queryId;
+    let best=null;
+    for(let cx=minCX;cx<=maxCX;cx++){
+      let loZ=minCZ,hiZ=maxCZ;
+      // A thin segment only crosses a strip of cells within each X slab.
+      // Include both sides of grid boundaries. Thick shapes keep the full range.
+      if(!r && maxCX>minCX && maxCZ>minCZ){
+        const t0=(cx*CELL_SIZE-x1)/(x2-x1),t1=((cx+1)*CELL_SIZE-x1)/(x2-x1);
+        const za=z1+(z2-z1)*Math.max(0,Math.min(t0,t1));
+        const zb=z1+(z2-z1)*Math.min(1,Math.max(t0,t1));
+        loZ=Math.max(loZ,Math.floor((Math.min(za,zb)-1e-7)/CELL_SIZE));
+        hiZ=Math.min(hiZ,Math.floor((Math.max(za,zb)+1e-7)/CELL_SIZE));
+      }
+      for(let cy=minCY;cy<=maxCY;cy++)for(let cz=loZ;cz<=hiZ;cz++){
+        const list=grid.get(cellKey(cx,cy,cz));
+        if(!list)continue;
+        for(const entry of list){
+          if(entry.visit===stamp)continue;
+          entry.visit=stamp;
+          if(!r&&(entry.maxX<minX||entry.minX>maxX||entry.maxZ<minZ||entry.minZ>maxZ||entry.maxY<minY||entry.baseY>maxY))continue;
+          const obstacle = entry.obstacle;
+          let t = null;
+          if (obstacle.type === 'box') t = segmentOrientedBoxFirstT(x1,y1,z1,x2,y2,z2,obstacle,entry.baseY,entry.maxY,r);
+          else if (obstacle.type === 'pyramid') t = segmentPyramidFirstT(x1, y1, z1, x2, y2, z2, obstacle.x, obstacle.z, obstacle.base+2*r, obstacle.h+r, entry.baseY-r, entry.maxY+r);
+          else if (entry.cover) t = segmentCoverFirstT(x1,y1,z1,x2,y2,z2,entry,r);
+          else t = segmentCylinderFirstT(x1, y1, z1, x2, y2, z2, obstacle.x, obstacle.z, obstacle.r+r, entry.baseY-r, entry.maxY+r);
+          if(t==null)continue;
+          if(anyHit||t===0)return t;
+          if(best==null||t<best)best=t;
+        }
+      }
     }
     return best;
   }
@@ -194,7 +212,7 @@ export function createAuthoredServerCollision(world){
     const fy = finite(from?.y, terrainHeight(fx, fz)) + 1.28;
     const ty = finite(to?.y, terrainHeight(tx, tz)) + 1.08;
     // Visibility only needs a boolean. A solid obstruction ends the query.
-    return segmentFirstObstacleT(fx,fy,fz,tx,ty,tz)==null &&
+    return segmentFirstObstacleT(fx,fy,fz,tx,ty,tz,0,true)==null &&
       segmentTerrainFirstT(fx,fy,fz,tx,ty,tz,.35)==null;
   }
   return {projectileSegmentHitZone,segmentFirstObstacleT,segmentFirstWorldHitT,segmentFirstWorldOcclusionT,blastHasLineOfSight,segmentHitsObstacle,actorHasLineOfSight};

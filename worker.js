@@ -1866,6 +1866,7 @@ export class GameRoom {
     const currentPlayers = liveMembers.map(({ attachment: a }) => publicPlayer(a));
     sendJson(server,{
       t: "welcome",
+      movementReceipts:true,
       resume:matchAllowsLobbyEdits(meta.match)?'lobby':resume,
       lastResult:await this.loadLastResult(),
       self: {...publicPlayer(attachment),loadoutClasses:normalizeLoadoutClasses(attachment.loadoutClasses,attachment),activeClassId:normalizeLoadoutClassId(attachment.activeClassId),pendingClassId:attachment.pendingClassId?normalizeLoadoutClassId(attachment.pendingClassId):'',killstreak:killstreakState(attachment)},
@@ -1991,6 +1992,10 @@ export class GameRoom {
     }
 
     if (payload.t === "state") {
+      // Optional receipt on selected updates only. The server remains
+      // authoritative for position and still sends corrections separately.
+      if(Number.isSafeInteger(payload.probe)&&payload.probe>0)
+        sendJson(socket,{t:'moveAck',probe:payload.probe});
       if(now<finiteNumber(me.abductedUntil,0)){sendJson(socket,{t:'correction',seq:Math.max(0,Math.floor(finiteNumber(payload.seq,0))),x:me.x,y:me.y,z:me.z,vertical:false,verticalVelocity:0,grounded:true,crouched:false,reason:'abducted'});await this.stepSimulation(now,meta);return;}
       if (me.hp > 0) {
         if (!matchAllowsMovement(meta.match)) {
