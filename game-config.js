@@ -1,5 +1,5 @@
-export const APP_VERSION = '3.0.2';
-export const BUILD_ID = '20261213T191941Z';
+export const APP_VERSION = '3.0.3';
+export const BUILD_ID = '20261213T194736Z';
 export const PROTOCOL_VERSION = 115;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -7,8 +7,8 @@ export const MAX_BOTS_PER_TEAM = 8;
 export const MAX_MATCH_BOTS = MAX_BOTS_PER_TEAM * 2;
 export const MAX_ACTIVE_ZOMBIES = 8;
 
-// Shared replay contract. The client owns playback/history; the server only
-// reserves the death window and authoritatively marks the score-limit final kill.
+// The client owns playback and history. The server provides bot view samples,
+// reserves the death window and marks the score-limit final kill.
 export const REPLAY_PRE_MS = 3800;
 export const REPLAY_POST_MS = 2000;
 // CoD-style replay pacing: regular killcams stay real-time; only the final

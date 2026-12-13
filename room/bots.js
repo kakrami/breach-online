@@ -1259,6 +1259,11 @@ export class BotsService {
             vz: launch.dz * weaponSettings.speed,
             now,
             consumeAmmo: pellet === 0,
+            // Record the view once per trigger, before recoil and independently of spread.
+            botView:
+              pellet === 0
+                ? { x: bot.x, y: bot.y, z: bot.z, yaw: bot.aimYaw, pitch: bot.aimPitch, ads: bot.ads }
+                : undefined,
           });
         }
         bot.aimPitch = clamp(

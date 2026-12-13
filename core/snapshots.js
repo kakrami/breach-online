@@ -150,7 +150,10 @@ export function publicBot(bot) {
     x: bot.x,
     y: bot.y,
     z: bot.z,
-    yaw: bot.yaw,
+    // A retreating bot can move backwards while tracking a player.
+    // Keep navigation facing private to the simulation.
+    yaw:
+      bot.targetId && !bot.zombie && !bot.boss && !bot.infected ? finiteNumber(bot.aimYaw, bot.yaw) : bot.yaw,
     pitch: clamp(finiteNumber(bot.aimPitch, 0), -1.4, 1.4),
     weapon: safeBotWeapon(bot.weapon || bot.primaryWeapon),
     primaryWeapon: safeBotWeapon(bot.primaryWeapon || bot.weapon),
