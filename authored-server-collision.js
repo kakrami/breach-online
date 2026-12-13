@@ -1,7 +1,7 @@
 import { BOSS_WEAKPOINT } from './moon-boss-rules.js';
 import { actorScale } from './actor-rules.js';
 import { CROUCH_HEIGHT } from './game-config.js';
-import { segmentAabbFirstT, segmentCylinderFirstT, segmentPyramidFirstT, segmentEllipsoidFirstT } from './collision-primitives.js';
+import { naturalParts, coverPlanes, segmentCoverFirstT, segmentAabbFirstT, segmentCylinderFirstT, segmentPyramidFirstT, segmentEllipsoidFirstT } from './collision-primitives.js';
 
 export function createAuthoredServerCollision(world){
   const {PLAYER_HEIGHT,ARENA_LIMIT,STATIC_BOXES,STATIC_PROJECTILE_COLLIDERS,BUILDING_PARTS,PYRAMIDS,NATURAL_OBSTACLES,terrainHeight,naturalGroundBase}=world;
@@ -11,7 +11,13 @@ export function createAuthoredServerCollision(world){
   const WORLD_PROJECTILE_OBSTACLES = [
     ...(Array.isArray(STATIC_PROJECTILE_COLLIDERS)?STATIC_PROJECTILE_COLLIDERS:STATIC_BOXES.map((o) => ({ type:'box', ...o }))),
     ...PYRAMIDS.map((o) => ({ type:'pyramid', ...o })),
-    ...NATURAL_OBSTACLES.map((o) => ({ ...o })),
+    ...NATURAL_OBSTACLES.flatMap(o=>{
+      const base=naturalGroundBase(o.type,o.x,o.z,o.r);
+      return naturalParts(o,base).map(({shape,x,y,z,sx,sy})=>{
+        const half=shape==='bush'?sy:sy*.5;
+        return {type:shape,x,z,r:sx,minY:y-half,maxY:y+half};
+      });
+    }),
     ...BUILDING_PARTS.filter((p) => p.projectileSolid).map((p) => ({
       type:'box', x:p.x, z:p.z, w:p.w, d:p.d, rot:p.rot||0, minY:p.bottomY, maxY:p.topY, role:p.role,
     })),
@@ -26,9 +32,6 @@ export function createAuthoredServerCollision(world){
   
   function obstacleBaseY(obstacle) {
     if (Number.isFinite(obstacle.minY)) return obstacle.minY;
-    if (obstacle.type === 'tree' || obstacle.type === 'bush' || obstacle.type === 'rock') {
-      return naturalGroundBase(obstacle.type, obstacle.x, obstacle.z, obstacle.r);
-    }
     return terrainHeight(obstacle.x, obstacle.z) + finite(obstacle.yOffset,0);
   }
   
@@ -46,10 +49,10 @@ export function createAuthoredServerCollision(world){
         minX = obstacle.x - obstacle.r; maxX = obstacle.x + obstacle.r;
         minZ = obstacle.z - obstacle.r; maxZ = obstacle.z + obstacle.r;
       }
-      const maxY = Number.isFinite(obstacle.maxY)
-        ? obstacle.maxY
-        : baseY + obstacle.h + ((obstacle.type === 'tree' || obstacle.type === 'bush' || obstacle.type === 'rock') ? 0.18 : 0);
+      const maxY=Number.isFinite(obstacle.maxY)?obstacle.maxY:baseY+obstacle.h;
       const entry = { obstacle, baseY, maxY, minX, maxX, minZ, maxZ };
+      if(['rock','trunk','crown','bush','round'].includes(obstacle.type)&&maxY>baseY)
+        entry.cover=coverPlanes(obstacle.type,obstacle.r,maxY-baseY);
       const minCX = Math.floor(minX / CELL_SIZE), maxCX = Math.floor(maxX / CELL_SIZE);
       const minCY = Math.floor(baseY / CELL_HEIGHT), maxCY = Math.floor(maxY / CELL_HEIGHT);
       const minCZ = Math.floor(minZ / CELL_SIZE), maxCZ = Math.floor(maxZ / CELL_SIZE);
@@ -122,10 +125,12 @@ export function createAuthoredServerCollision(world){
     const r = Math.max(0, finite(radius, 0)), minX = Math.min(x1, x2)-r, maxX = Math.max(x1, x2)+r, minY = Math.min(y1, y2)-r, maxY = Math.max(y1, y2)+r, minZ = Math.min(z1, z2)-r, maxZ = Math.max(z1, z2)+r;
     let best = null;
     for (const entry of collisionCandidates(minX, maxX, minY, maxY, minZ, maxZ)) {
+      if(!r&&(entry.maxX<minX||entry.minX>maxX||entry.maxZ<minZ||entry.minZ>maxZ||entry.maxY<minY||entry.baseY>maxY))continue;
       const obstacle = entry.obstacle;
       let t = null;
       if (obstacle.type === 'box') t = segmentOrientedBoxFirstT(x1,y1,z1,x2,y2,z2,obstacle,entry.baseY,entry.maxY,r);
       else if (obstacle.type === 'pyramid') t = segmentPyramidFirstT(x1, y1, z1, x2, y2, z2, obstacle.x, obstacle.z, obstacle.base+2*r, obstacle.h+r, entry.baseY-r, entry.maxY+r);
+      else if (entry.cover) t = segmentCoverFirstT(x1,y1,z1,x2,y2,z2,entry,r);
       else t = segmentCylinderFirstT(x1, y1, z1, x2, y2, z2, obstacle.x, obstacle.z, obstacle.r+r, entry.baseY-r, entry.maxY+r);
       if (t != null && (best == null || t < best)) best = t;
     }

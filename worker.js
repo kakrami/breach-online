@@ -119,8 +119,8 @@ const EXPLOSIVE_PROJECTILE_BROADCAST_MS = 45;
 const SERVER_VERTICAL_MAX_CATCHUP_SEC = .40;
 const SERVER_COYOTE_TIME_MS = MOVEMENT_FEEL.coyoteTimeMs + 5;
 const BOT_TARGET_MEMORY_MS = 3200;
-const BOT_PATROL_MIN_MS = 1800;
-const BOT_PATROL_MAX_MS = 4200;
+const BOT_PATROL_STALL_MS = 3200;
+const BOT_PATROL_MAX_MS = 24000;
 const RECONNECT_GRACE_MS = 45 * 1000;
 const HEALTH_REGEN_TICK_MS = 100;
 const MULTI_KILL_WINDOW_MS = 4500;
@@ -528,7 +528,7 @@ function makeBot(world,team, teamIndex, mode='tdm', spawnIndex=teamIndex, spawnO
     targetId:'',targetLockUntil:0,reactionReadyAt:0,aimNoiseYaw:0,aimNoisePitch:0,aimNoiseUntil:0,
     burstShotsLeft:0,burstPauseUntil:0,fireHeat:0,fireHeatAt:0,combatRecoverUntil:0,nextEquipmentAt:0,
     navX:spawn.x,navZ:spawn.z,navUntil:0,navNodeIndex:-1,lastMovedAt:0,
-    lastSeenTargetId:'',lastSeenAt:0,lastKnownX:spawn.x,lastKnownZ:spawn.z,patrolX:spawn.x,patrolZ:spawn.z,patrolUntil:0,patrolNodeIndex:-1,
+    lastSeenTargetId:'',lastSeenAt:0,lastKnownX:spawn.x,lastKnownZ:spawn.z,patrolX:spawn.x,patrolZ:spawn.z,patrolUntil:0,patrolNodeIndex:-1,previousPatrolNode:-1,
   };
 }
 function makeBots(world,blueBots, redBots, mode='tdm') {
@@ -977,6 +977,7 @@ export class GameRoom {
     this.lastResultRetryAt = 0;
     this.customMapDefinition = null;
     this.socketRate = new WeakMap();
+    this.departures = new WeakMap();
     this.joinTicketRate = { windowAt:0, total:0, clients:new Map() };
     this.matchDirty = false;
     this.recentDeaths = [];
@@ -1733,15 +1734,20 @@ export class GameRoom {
 
     const sockets = this.ctx.getWebSockets();
     const members = sockets.map((socket) => ({ socket, attachment: socket.deserializeAttachment() || {} }));
-    const duplicate = members.find(({ attachment }) => attachment.clientId === clientId);
+    const duplicate = members.find(({ socket,attachment }) =>
+      attachment.clientId === clientId && !attachment.replaced && !this.departures.has(socket));
     let preserved = duplicate?.attachment || null;
+    let resume = duplicate ? 'live' : 'fresh';
 
     if (duplicate) {
       duplicate.socket.serializeAttachment({ ...duplicate.attachment, replaced: true });
       try { duplicate.socket.close(4001, "Reconnected"); } catch {}
     } else {
       const saved = await this.ctx.storage.get(`reconnect:${clientId}`);
-      if (saved && saved.expiresAt > Date.now()) preserved = saved.attachment;
+      if (saved?.attachment?.clientId===clientId && saved.expiresAt > Date.now()) {
+        preserved = saved.attachment;
+        resume = saved.source==='error'?'error':'saved';
+      } else if(saved)resume='expired';
     }
 
     const liveMembers = members.filter(({ attachment }) => attachment.clientId !== clientId && !attachment.replaced);
@@ -1757,12 +1763,14 @@ export class GameRoom {
 
     // Preferences survive new matches; combat snapshots never cross a session.
     const savedPreferences=preserved;
-    if(preserved&&(!meta.match.sessionId||preserved.matchSessionId!==meta.match.sessionId))preserved=null;
+    if(preserved&&(!meta.match.sessionId||preserved.matchSessionId!==meta.match.sessionId)){
+      preserved=null;resume='new-session';
+    }
     const preservedLoadout=savedPreferences?normalizeLoadout(savedPreferences,requestedBase):requestedBase;
     const mode=matchMode(meta.match),joinTeam=gameModeSpec(mode).cooperative?'blue':normalizeTeam(preserved?.team||requestedTeam);
     const requestedTeamCount = liveMembers.filter(({attachment:a}) => normalizeTeam(a.team) === joinTeam).length;
     const spawnActors=[...liveMembers.map(({attachment})=>attachment),...(this.bots||[])];
-    const preservePosition=!!preserved&&matchPreservesReconnectPosition(meta.match);
+    const preservePosition=!!preserved&&(matchPreservesReconnectPosition(meta.match)||meta.match.status===MATCH_STATUS.WARMUP);
     const spawn = preservePosition?preserved:(matchAllowsLobbyEdits(meta.match)?spawnForMode(this.world,mode,joinTeam,!gameModeSpec(mode).teamBased?liveMembers.length:requestedTeamCount):this.selectSpawn(mode,joinTeam,spawnActors,liveMembers.length,clientId,fetchNow));
     if(!spawn)return json(request,this.env,{error:"No clear spawn available. Try again shortly."},409);
     const pair = new WebSocketPair();
@@ -1858,6 +1866,7 @@ export class GameRoom {
     const currentPlayers = liveMembers.map(({ attachment: a }) => publicPlayer(a));
     sendJson(server,{
       t: "welcome",
+      resume:matchAllowsLobbyEdits(meta.match)?'lobby':resume,
       lastResult:await this.loadLastResult(),
       self: {...publicPlayer(attachment),loadoutClasses:normalizeLoadoutClasses(attachment.loadoutClasses,attachment),activeClassId:normalizeLoadoutClassId(attachment.activeClassId),pendingClassId:attachment.pendingClassId?normalizeLoadoutClassId(attachment.pendingClassId):'',killstreak:killstreakState(attachment)},
       players: currentPlayers,
@@ -2803,7 +2812,7 @@ export class GameRoom {
           const actors=[...humans.map(({target})=>target),...this.bots],spawn=this.selectSpawn(mode,bot.team,actors,i+Math.floor(Math.random()*this.world.spawns.spawnPointCount(mode,bot.team)),bot.id,now),primary=safeBotWeapon(bot.primaryWeapon||bot.weapon),tactical=safeTactical(bot.tactical),lethal=safeLethal(bot.lethal);
           if(!spawn)continue;
           // A route is local to one life and its starting position.
-          Object.assign(bot,spawn,{routePath:[],routeCheckAt:0,moveFacingYaw:spawn.yaw,actorDetour:null,botAirborne:false,hp:100,wastedUntil:0,regenAt:0,velocityX:0,velocityZ:0,moveSpeed:0,sprinting:false,ads:false,weapon:primary,primaryWeapon:primary,ammo:freshAmmo(),equipment:freshEquipment(tactical,lethal),tactical,lethal,reloadAt:0,reloadWeapon:'',flashUntil:0,flashSpin:0,traversal:null,ladder:null,targetId:'',targetLockUntil:0,reactionReadyAt:0,aimYaw:finiteNumber(spawn.yaw,0),aimPitch:0,aimNoiseYaw:0,aimNoisePitch:0,aimNoiseUntil:0,burstShotsLeft:0,burstPauseUntil:0,fireHeat:0,fireHeatAt:0,combatRecoverUntil:0,nextEquipmentAt:now+botEquipmentDelay(profile),navX:spawn.x,navZ:spawn.z,navUntil:0,navNodeIndex:-1,lastMovedAt:now,lastSeenTargetId:'',lastSeenAt:0,lastKnownX:spawn.x,lastKnownZ:spawn.z,patrolX:spawn.x,patrolZ:spawn.z,patrolUntil:0,patrolNodeIndex:-1});
+          Object.assign(bot,spawn,{routePath:[],routeCheckAt:0,moveFacingYaw:spawn.yaw,actorDetour:null,botAirborne:false,hp:100,wastedUntil:0,regenAt:0,velocityX:0,velocityZ:0,moveSpeed:0,sprinting:false,ads:false,weapon:primary,primaryWeapon:primary,ammo:freshAmmo(),equipment:freshEquipment(tactical,lethal),tactical,lethal,reloadAt:0,reloadWeapon:'',flashUntil:0,flashSpin:0,traversal:null,ladder:null,targetId:'',targetLockUntil:0,reactionReadyAt:0,aimYaw:finiteNumber(spawn.yaw,0),aimPitch:0,aimNoiseYaw:0,aimNoisePitch:0,aimNoiseUntil:0,burstShotsLeft:0,burstPauseUntil:0,fireHeat:0,fireHeatAt:0,combatRecoverUntil:0,nextEquipmentAt:now+botEquipmentDelay(profile),navX:spawn.x,navZ:spawn.z,navUntil:0,navNodeIndex:-1,lastMovedAt:now,lastSeenTargetId:'',lastSeenAt:0,lastKnownX:spawn.x,lastKnownZ:spawn.z,patrolX:spawn.x,patrolZ:spawn.z,patrolUntil:0,patrolNodeIndex:-1,previousPatrolNode:-1});
           this.combatHistory.delete(bot.id);
           this.broadcast({t:'respawn',player:publicBot(bot)});
         }
@@ -2956,7 +2965,12 @@ export class GameRoom {
         bot.ads=false;
         const memoryActive=bot.lastSeenAt&&now-bot.lastSeenAt<=BOT_TARGET_MEMORY_MS;
         if(!memoryActive){bot.targetId='';bot.reactionReadyAt=0;bot.burstShotsLeft=0;if(!bot.infected&&(bot.ammo[botWeapon]||0)<resolvedWeapon.mag*.42&&!bot.reloadAt)startReload(bot,botWeapon,weaponSettings);}
-        if(!memoryActive&&(now>=finiteNumber(bot.patrolUntil,0)||Math.hypot(bot.patrolX-bot.x,bot.patrolZ-bot.z)<1.2)){
+        const patrolSpeed=settings.movement.walkSpeed*.68*profile.moveWalk;
+        if(memoryActive)bot.patrolUntil=0;
+        const remaining=Math.hypot(bot.patrolX-bot.x,bot.patrolZ-bot.z);
+        if(remaining<bot.patrolBest-.5){bot.patrolBest=remaining;bot.patrolProgressAt=now;}
+        const stalled=now-bot.patrolProgressAt>=BOT_PATROL_STALL_MS;
+        if(!memoryActive&&(now>=finiteNumber(bot.patrolUntil,0)||remaining<1.2||stalled)){
           let picked=false,bestNode=null;
           // Spread idle teammates over different destinations. A bot with a
           // target or an expired patrol no longer reserves its previous node.
@@ -2970,17 +2984,23 @@ export class GameRoom {
             const node=flowNodes[nodeIndex],px=node.x,pz=node.z,py=this.world.geometry.worldSupportHeight(px,pz,bot.y),distance=Math.hypot(px-bot.x,pz-bot.z);
             if(distance<11||distance>62||this.world.worldCollision.worldBlockedAt(px,pz,py,PLAYER_HEIGHT*actorScale(bot),bot.boss?PLAYER_RADIUS*actorScale(bot):.34))continue;
             if(!this.world.serverCollision.actorHasLineOfSight(bot,{x:px,y:py,z:pz}))continue;
-            const score=Math.abs(distance-34)+Math.random()*5;if(!bestNode||score<bestNode.score)bestNode={score,nodeIndex,px,pz};
+            // Vary the next leg and discourage immediate A-B-A loops.
+            const score=Math.abs(distance-34)+Math.random()*24+(nodeIndex===bot.previousPatrolNode?30:0);if(!bestNode||score<bestNode.score)bestNode={score,nodeIndex,px,pz};
           }
+          bot.previousPatrolNode=bot.patrolNodeIndex;
           if(bestNode){bot.patrolX=bestNode.px;bot.patrolZ=bestNode.pz;bot.patrolNodeIndex=bestNode.nodeIndex;picked=true;}
           for(let attempt=0;attempt<8&&!picked;attempt++){
             const angle=Math.random()*Math.PI*2,distance=12+Math.random()*26,px=clamp(bot.x+Math.cos(angle)*distance,-this.world.geometry.ARENA_LIMIT+2,this.world.geometry.ARENA_LIMIT-2),pz=clamp(bot.z+Math.sin(angle)*distance,-this.world.geometry.ARENA_LIMIT+2,this.world.geometry.ARENA_LIMIT-2),py=this.world.geometry.worldSupportHeight(px,pz,bot.y);
             if(!this.world.worldCollision.worldBlockedAt(px,pz,py,PLAYER_HEIGHT*actorScale(bot),bot.boss?PLAYER_RADIUS*actorScale(bot):.34)){bot.patrolX=px;bot.patrolZ=pz;bot.patrolNodeIndex=-1;picked=true;}
           }
           if(!picked)bot.patrolNodeIndex=-1;
-          bot.patrolUntil=now+BOT_PATROL_MIN_MS+Math.random()*(BOT_PATROL_MAX_MS-BOT_PATROL_MIN_MS);
+          // Allow enough time to walk the leg and detour. A blocked route
+          // still expires promptly even if the destination is far away.
+          bot.patrolBest=Math.hypot(bot.patrolX-bot.x,bot.patrolZ-bot.z);
+          bot.patrolProgressAt=now;
+          bot.patrolUntil=now+Math.min(BOT_PATROL_MAX_MS,1500+1250*bot.patrolBest/Math.max(.1,patrolSpeed));
         }
-        const goalX=memoryActive?finiteNumber(bot.lastKnownX,bot.x):finiteNumber(bot.patrolX,bot.x),goalZ=memoryActive?finiteNumber(bot.lastKnownZ,bot.z):finiteNumber(bot.patrolZ,bot.z),distance=Math.hypot(goalX-bot.x,goalZ-bot.z),speed=(memoryActive?settings.movement.runSpeed*.72:settings.movement.walkSpeed*.68)*profile.moveWalk;
+        const goalX=memoryActive?finiteNumber(bot.lastKnownX,bot.x):finiteNumber(bot.patrolX,bot.x),goalZ=memoryActive?finiteNumber(bot.lastKnownZ,bot.z):finiteNumber(bot.patrolZ,bot.z),distance=Math.hypot(goalX-bot.x,goalZ-bot.z),speed=memoryActive?settings.movement.runSpeed*.72*profile.moveWalk:patrolSpeed;
         if(distance>.65)moveToward(goalX,goalZ,speed,.65);else if(memoryActive){bot.lastSeenAt=0;bot.lastSeenTargetId='';bot.targetId='';}
         // Route and detour steps can turn without changing the final goal.
         if(bot.moveSpeed>.1)bot.moveFacingYaw=Math.atan2(-bot.velocityX,-bot.velocityZ);
@@ -3600,18 +3620,35 @@ export class GameRoom {
     this.broadcast({ t: "bulletEnd", id, reason });
   }
 
-  async webSocketClose(socket) {
-    const attachment = socket.deserializeAttachment() || {};
-    if (!attachment.replaced && attachment.clientId) {
-      await this.ctx.storage.put(`reconnect:${attachment.clientId}`, {
-        attachment,
-        expiresAt: Date.now() + RECONNECT_GRACE_MS,
-      });
-      this.broadcast({ t: "leave", id: attachment.clientId }, socket);
-    }
+  // Either event may arrive alone. Save the authoritative snapshot exactly
+  // once, before closing an errored socket. Late events cannot evict its heir.
+  finishSocket(socket,source){
+    const pending=this.departures.get(socket);
+    if(pending)return pending;
+    const task=this.detachSocket(socket,source);
+    this.departures.set(socket,task);
+    return task;
+  }
 
-    const live = this.liveSockets(socket);
+  webSocketClose(socket){return this.finishSocket(socket,'close');}
+
+  async detachSocket(socket,source) {
+    const attachment = socket.deserializeAttachment() || {};
+    if(attachment.replaced||!attachment.clientId)return;
+    const hasReplacement=()=>this.liveSockets(socket).some(other=>
+      other.deserializeAttachment()?.clientId===attachment.clientId);
+    if(hasReplacement())return;
+    // An error callback can run while the old socket still appears in the room.
+    if(source==='error'){
+      try{socket.serializeAttachment({...attachment,replaced:true});}catch{}
+    }
+    await this.ctx.storage.put(`reconnect:${attachment.clientId}`, {
+      attachment,source,expiresAt:Date.now()+RECONNECT_GRACE_MS,
+    });
     const meta = await this.getMeta();
+    if(hasReplacement())return;
+    this.broadcast({t:'leave',id:attachment.clientId},socket);
+    const live = this.liveSockets(socket);
     if (!meta) {
       try { await this.ctx.storage.deleteAlarm(); } catch {}
       return;
@@ -3645,7 +3682,9 @@ export class GameRoom {
   }
 
   async webSocketError(socket) {
+    const departure=this.finishSocket(socket,'error');
     try { socket.close(1011, "WebSocket error"); } catch {}
+    await departure;
   }
 
   async alarm() {
