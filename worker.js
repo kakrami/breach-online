@@ -1866,7 +1866,7 @@ export class GameRoom {
     const currentPlayers = liveMembers.map(({ attachment: a }) => publicPlayer(a));
     sendJson(server,{
       t: "welcome",
-      movementReceipts:true,
+      movementReceipts:true,movementSync:true,
       resume:matchAllowsLobbyEdits(meta.match)?'lobby':resume,
       lastResult:await this.loadLastResult(),
       self: {...publicPlayer(attachment),loadoutClasses:normalizeLoadoutClasses(attachment.loadoutClasses,attachment),activeClassId:normalizeLoadoutClassId(attachment.activeClassId),pendingClassId:attachment.pendingClassId?normalizeLoadoutClassId(attachment.pendingClassId):'',killstreak:killstreakState(attachment)},
@@ -1991,11 +1991,17 @@ export class GameRoom {
       const target={x:Number(payload.x),z:Number(payload.z)},accepted=this.activateKillstreak(socket,me,kind,now,target);sendJson(socket,{t:'killstreakAck',accepted,kind,reason:accepted?'':'not_ready'});if(accepted)await this.stepSimulation(now,meta);return;
     }
 
+    if(payload.t==='ping' && Number.isSafeInteger(payload.positionProbe) && payload.positionProbe>0){
+      // Recovery is read-only. Never submit a predicted destination to
+      // validateHumanState after a gap in the stream.
+      const {x,y,z,grounded,crouched,verticalVelocity,ladder,traversal}=publicPlayer(me);
+      sendJson(socket,{t:'moveAck',probe:payload.positionProbe,session:meta.match.sessionId,
+        pose:{x,y,z,grounded,crouched,verticalVelocity,ladder,traversal,alive:me.hp>0}});
+      await this.stepSimulation(now,meta);
+      return;
+    }
+
     if (payload.t === "state") {
-      // Optional receipt on selected updates only. The server remains
-      // authoritative for position and still sends corrections separately.
-      if(Number.isSafeInteger(payload.probe)&&payload.probe>0)
-        sendJson(socket,{t:'moveAck',probe:payload.probe});
       if(now<finiteNumber(me.abductedUntil,0)){sendJson(socket,{t:'correction',seq:Math.max(0,Math.floor(finiteNumber(payload.seq,0))),x:me.x,y:me.y,z:me.z,vertical:false,verticalVelocity:0,grounded:true,crouched:false,reason:'abducted'});await this.stepSimulation(now,meta);return;}
       if (me.hp > 0) {
         if (!matchAllowsMovement(meta.match)) {
@@ -2021,6 +2027,9 @@ export class GameRoom {
           });
         }
       }
+      // Queue any authoritative correction before acknowledging the update.
+      if(Number.isSafeInteger(payload.probe)&&payload.probe>0)
+        sendJson(socket,{t:'moveAck',probe:payload.probe});
       await this.stepSimulation(now, meta);
       return;
     }
@@ -2367,7 +2376,7 @@ export class GameRoom {
 
     if (payload.t === "ping") {
       const diag=payload.diag===1?{stateAgeMs:Math.max(0,now-finiteNumber(me.lastStateAt,now)),lastStateGapMs:Math.max(0,finiteNumber(me.diagLastStateGapMs,0)),maxStateGapMs:Math.max(0,finiteNumber(me.diagMaxStateGapMs,0)),moveBudgetMs:Math.round(Math.max(0,finiteNumber(me.moveBudgetSec,0))*1000)}:undefined;
-      sendJson(socket,{t:"pong",at:now,clientAt:finiteNumber(payload.clientAt,0),net:diag});
+      sendJson(socket,{t:"pong",at:now,movementSync:true,clientAt:finiteNumber(payload.clientAt,0),net:diag});
       if(diag){me={...me,diagMaxStateGapMs:finiteNumber(me.diagLastStateGapMs,0)};socket.serializeAttachment(me);}
       await this.refreshDirectoryHeartbeat(meta,now);
       await this.stepSimulation(now, meta);
