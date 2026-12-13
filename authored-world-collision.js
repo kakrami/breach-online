@@ -65,6 +65,56 @@ export function createAuthoredWorldCollision(world){
     return null;
   }
   
+  // A ledge can touch the outside of the capsule before the foot centre
+  // reaches the support polygon. Only catch tops crossed from above. Side
+  // entry still goes through the normal clearance and step-height checks.
+  function worldFootingHeight(x,z,y,fromY=y,crouched=false,radius=PLAYER_RADIUS){
+    let floor=worldSupportHeight(x,z,y,crouched,radius);
+    const upper=fromY+VERTICAL_SKIN;
+    if(floor>=upper)return floor;
+    const r=Math.max(0,radius-HORIZONTAL_SKIN);
+    // A sweep only needs cells at the feet, even high above the terrain.
+    const lower=Math.max(floor,Math.min(y,fromY)-.5);
+    const x1=Math.floor((x+r)/CELL_SIZE),z1=Math.floor((z+r)/CELL_SIZE);
+    for(let i=Math.floor((x-r)/CELL_SIZE);i<=x1;i++)
+    for(let j=Math.floor(lower/CELL_HEIGHT);j<=Math.floor(upper/CELL_HEIGHT);j++)
+    for(let k=Math.floor((z-r)/CELL_SIZE);k<=z1;k++){
+      const list=grid.get(keyFor(i,j,k));
+      if(!list)continue;
+      for(const {collider:c} of list){
+        if(!(c.maxY>floor&&c.maxY<=upper&&c.maxY>=lower))continue;
+        if(c.type==='box'?circleTouchesColliderBox(c,x,z,r):
+           c.type==='round'&&Math.hypot(x-c.x,z-c.z)<c.r+r)floor=c.maxY;
+      }
+    }
+    return floor;
+  }
+
+  // A delayed correction or an old saved pose can start inside solid cover.
+  // Exit through the nearest face only. Never cross another solid or use
+  // this to mount a high surface, cross a wall or search for a new spawn.
+  function recoverBoxOverlap(x,y,z,height,radius=PLAYER_RADIUS){
+    const c=worldBlockerAt(x,z,y,height,radius);
+    if(c?.type!=='box')return null;
+    const p=localPoint(c,x,z),hx=c.w/2,hz=c.d/2;
+    let dx=p.x-clamp(p.x,-hx,hx),dz=p.z-clamp(p.z,-hz,hz);
+    const d=Math.hypot(dx,dz),r=radius-HORIZONTAL_SKIN+.002;
+    if(d>0){dx*=r/d-1;dz*=r/d-1;}
+    else if(hx-Math.abs(p.x)<hz-Math.abs(p.z))dx=(p.x<0?-1:1)*(hx+r)-p.x;
+    else dz=(p.z<0?-1:1)*(hz+r)-p.z;
+    const length=Math.hypot(dx,dz);
+    if(length>4*radius)return null;
+    const angle=normalizeRot(c.rot||0)*Math.PI/180,cs=Math.cos(angle),sn=Math.sin(angle);
+    const vx=dx*cs-dz*sn,vz=dx*sn+dz*cs,steps=Math.ceil(length/.08);
+    let px=x,py=y,pz=z;
+    for(let i=1;i<=steps;i++){
+      const nx=x+vx*i/steps,nz=z+vz*i/steps,ny=Math.max(y,terrainHeight(nx,nz));
+      if(ny-y>world.MAX_STEP_HEIGHT||worldMoveBlockedAt(nx,nz,ny,px,pz,height,radius,py))return null;
+      px=nx;py=ny;pz=nz;
+    }
+    return worldBlockedAt(px,pz,py,height,radius)?null:{x:px,y:py,z:pz};
+  }
+
   function worldBlockedAt(x,z,y,height=PLAYER_HEIGHT,radius=PLAYER_RADIUS){
     return worldBlockerAt(x,z,y,height,radius)!==null;
   }
@@ -127,5 +177,5 @@ export function createAuthoredWorldCollision(world){
   function findTraversalCandidate(args={}){return traversalResolver.findTraversalCandidate(args);}
   
   function collisionDebugStats(){return {colliders:entries.length,cells:grid.size,traversalAffordances:traversalResolver.affordances.all.length};}
-  return {worldBlockerAt,worldBlockedAt,worldMoveBlockedAt,worldHeightExpansionBlockedAt,findTraversalCandidate,collisionDebugStats};
+  return {worldFootingHeight,recoverBoxOverlap,worldBlockerAt,worldBlockedAt,worldMoveBlockedAt,worldHeightExpansionBlockedAt,findTraversalCandidate,collisionDebugStats};
 }

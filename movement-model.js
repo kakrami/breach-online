@@ -77,6 +77,20 @@ export function sweepHorizontalMovement({
     if (!followsSupport || !stepUp || climb <= 0) return null;
     const candidate = Number(stepUp(nextX, nextZ, py, climb));
     if (!Number.isFinite(candidate) || candidate <= py + 0.015 || candidate > py + climb + 0.001) return null;
+    // On a downhill approach the last sample can be uphill of the actual
+    // contact. Resolve borderline steps at the edge so a longer packet or
+    // frame cannot provide extra climb height.
+    if (candidate > supportYFor(nextX,nextZ) + climb + .001) {
+      let clear = 0, hit = 1, edgeY = py;
+      for (let i = 0; i < 7; i++) {
+        const t = (clear + hit) / 2;
+        const tx = fromX + (nextX - fromX) * t, tz = fromZ + (nextZ - fromZ) * t;
+        const ty = supportYFor(tx,tz);
+        if (blocked(tx,tz,ty,fromX,fromZ,py)) hit = t;
+        else { clear = t; edgeY = ty; }
+      }
+      if (candidate > edgeY + climb + .001) return null;
+    }
     if (blocked(nextX, nextZ, candidate, fromX, fromZ, py)) return null;
     return candidate;
   };

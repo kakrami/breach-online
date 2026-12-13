@@ -2525,7 +2525,8 @@ export class GameRoom {
     const dz = moveDz + knockDz;
     const speedViolation = reportedUserDistance > maxUserDistance + 0.08;
 
-    const startSupport = this.world.geometry.worldSupportHeight(me.x, me.z, me.y);
+    const {worldFootingHeight,recoverBoxOverlap}=this.world.worldCollision;
+    const startSupport = worldFootingHeight(me.x,me.z,me.y,me.y,crouched);
     const currentVerticalVelocity = finiteNumber(me.verticalVelocity, 0);
     let serverGrounded = me.serverGrounded !== false && Math.abs(me.y - startSupport) <= 0.28;
     if (!serverGrounded && currentVerticalVelocity <= 0 && Math.abs(me.y - startSupport) <= 0.08) serverGrounded = true;
@@ -2533,7 +2534,7 @@ export class GameRoom {
     const solidActors = this.solidActors(me.clientId, now);
     const horizontal = sweepHorizontalMovement({
       x:me.x,y:me.y,z:me.z,dx,dz,grounded:serverGrounded,arenaLimit:this.world.geometry.ARENA_LIMIT,followDrop:GROUND_FOLLOW_DROP,
-      supportHeight:(x,z,y)=>this.world.geometry.worldSupportHeight(x,z,y,crouched),
+      supportHeight:(x,z,y)=>worldFootingHeight(x,z,y,y,crouched),
       stepUpHeight:(x,z,y,maxStep)=>this.world.geometry.worldStepUpHeight(x,z,y,maxStep,PLAYER_RADIUS),maxStepHeight:MAX_STEP_HEIGHT,
       blockedAt:(x,z,y,fromX,fromZ,fromY)=>this.world.worldCollision.worldMoveBlockedAt(x,z,y,fromX,fromZ,playerHeight,PLAYER_RADIUS,fromY)||this.actorBlocksAt(x,z,y,fromX,fromZ,solidActors,playerHeight),
     });
@@ -2546,12 +2547,12 @@ export class GameRoom {
     const jumpRequested = incomingJumpSeq > previousJumpSeq && ((serverGrounded && followsSupport)||coyoteEligible);
     const gravity = settings.movement.gravity;
     const jumpSpeed = Math.sqrt(2 * gravity * settings.movement.jumpHeight);
-    let y = followsSupport ? walkY : me.y;
+    let y = walkY;
     let verticalVelocity = followsSupport ? 0 : currentVerticalVelocity;
     let ceilingHit = false;
 
     if (jumpRequested) {
-      y = followsSupport ? walkY : me.y;
+      y = walkY;
       verticalVelocity = jumpSpeed;
       lastGroundedAt = 0;
       serverGrounded = false;
@@ -2564,9 +2565,9 @@ export class GameRoom {
       serverGrounded = false;
       let verticalRemaining=clamp((verticalAt-previousVerticalAt)/1000,0,SERVER_VERTICAL_MAX_CATCHUP_SEC);
       while(verticalRemaining>1e-6&&!serverGrounded){
-        const step=Math.min(1/60,verticalRemaining),verticalStep=advanceVerticalMotion(y,verticalVelocity,gravity,step),ceiling=this.world.geometry.resolveCeilingCollision(y,verticalStep.y,x,z,playerHeight);
+        const previousY=y,step=Math.min(1/60,verticalRemaining),verticalStep=advanceVerticalMotion(y,verticalVelocity,gravity,step),ceiling=this.world.geometry.resolveCeilingCollision(y,verticalStep.y,x,z,playerHeight);
         y=ceiling.y;ceilingHit=ceilingHit||ceiling.hit;verticalVelocity=ceiling.hit&&verticalStep.velocity>0?0:verticalStep.velocity;verticalRemaining-=step;
-        const support=this.world.geometry.worldSupportHeight(x,z,y);if(y<=support+.025&&verticalVelocity<=0){y=support;verticalVelocity=0;serverGrounded=true;lastGroundedAt=verticalAt;break;}
+        const support=worldFootingHeight(x,z,y,previousY);if(y<=support+.025&&verticalVelocity<=0){y=support;verticalVelocity=0;serverGrounded=true;lastGroundedAt=verticalAt;break;}
       }
       // A buffered press sends takeoff on the landing frame. Confirm the
       // landing through server physics before accepting that new sequence.
@@ -2575,11 +2576,15 @@ export class GameRoom {
         lastGroundedAt=0;
         serverGrounded=false;
       }else if(!serverGrounded){
-        const ground=this.world.geometry.worldSupportHeight(x,z,y),clientGrounded=payload.grounded===true,closeEnoughToLand=clientGrounded&&verticalVelocity<=0&&rawRequestedY<=ground+.14&&y-ground<=GROUND_FOLLOW_DROP;
+        const ground=worldFootingHeight(x,z,y),clientGrounded=payload.grounded===true,closeEnoughToLand=clientGrounded&&verticalVelocity<=0&&rawRequestedY<=ground+.14&&y-ground<=GROUND_FOLLOW_DROP;
         if(closeEnoughToLand){y=ground;verticalVelocity=0;serverGrounded=true;lastGroundedAt=verticalAt;}
       }
     }
 
+    const exit=serverGrounded&&recoverBoxOverlap(x,y,z,playerHeight);
+    if(exit&&!this.actorBlocksAt(exit.x,exit.z,exit.y,x,z,solidActors,playerHeight)){
+      x=exit.x;y=exit.y;z=exit.z;
+    }
     const verticalError = Math.abs(y - rawRequestedY);
     const verticalCorrected = ceilingHit || verticalError > 0.28;
     const horizontalError = Math.hypot(x - desiredX, z - desiredZ);
