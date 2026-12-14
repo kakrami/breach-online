@@ -89,7 +89,7 @@ export class InfectionDirector {
     return this.room.metaCache.match;
   }
   entries() {
-    return this.room.infectionActors();
+    return this.room.outbreak.infectionActors();
   }
   compactActor(p, now = Date.now()) {
     for (const [key, ttl] of [
@@ -124,10 +124,10 @@ export class InfectionDirector {
   }
   save(e, event = 'infectionState') {
     this.compactActor(e.actor);
-    this.room.publishInfectionActor(e, event);
+    this.room.outbreak.publishInfectionActor(e, event);
   }
   notice(title, detail = '') {
-    this.room.broadcast({ t: 'infectionNotice', title, detail });
+    this.room.replication.broadcast({ t: 'infectionNotice', title, detail });
   }
   clearEffects() {
     this.effects = [];
@@ -197,7 +197,7 @@ export class InfectionDirector {
       infectionAfkWarned: false,
       infectionAfk: false,
     });
-    this.room.refillInfectionAmmo(a);
+    this.room.outbreak.refillInfectionAmmo(a);
   }
   clearRound() {
     this.room.combatHistory?.clear();
@@ -266,7 +266,7 @@ export class InfectionDirector {
     this.room.matchDirty = true;
     if (publish) {
       this.syncEffects();
-      this.room.broadcastMatch(meta, now);
+      this.room.rounds.broadcastMatch(meta, now);
       this.notice(
         m.infectionPhase === 'waiting' ? 'WAITING' : 'PREPARE',
         m.infectionPhase === 'waiting'
@@ -301,8 +301,8 @@ export class InfectionDirector {
       this.spawn(e, now);
     }
     if (candidates.slice(0, count).some(({ e }) => e.actor.infectionPending)) {
-      this.room.returnMatchToLobby(meta, now);
-      this.room.broadcast({
+      this.room.rounds.returnMatchToLobby(meta, now);
+      this.room.replication.broadcast({
         t: 'infectionStartBlocked',
         message:
           'This map cannot provide reachable, safe outbreak positions for this roster. Choose another map or reduce participants.',
@@ -331,7 +331,7 @@ export class InfectionDirector {
     }
     meta.infectionSeedHistory = history;
     this.room.matchDirty = true;
-    this.room.broadcastMatch(meta, now);
+    this.room.rounds.broadcastMatch(meta, now);
     this.notice('OUTBREAK', 'Survivors hold out · infected close the distance');
     return true;
   }
@@ -340,7 +340,7 @@ export class InfectionDirector {
     meta.match.infectionPhase = 'waiting';
     meta.match.infectionPhaseEndsAt = 0;
     meta.match.infectionWaitReason = 'players';
-    this.room.broadcastMatch(meta, now);
+    this.room.rounds.broadcastMatch(meta, now);
   }
   findOutbreakReserve(count) {
     const sites = this.sites();
@@ -622,7 +622,7 @@ export class InfectionDirector {
     }
     Object.assign(
       p,
-      this.room.freezeHumanState(p, now),
+      this.room.rounds.freezeHumanState(p, now),
       pos,
       {
         hp: resuming ? Math.min(p.maxHp, p.infectionResumeHp) : p.maxHp || 100,
@@ -676,11 +676,11 @@ export class InfectionDirector {
         infectionReadyAt: Math.max(pos.spawnProtectedUntil, resuming ? oldInfectionReadyAt : 0),
       },
     );
-    if (!resuming && !p.infected) this.room.refillInfectionAmmo(p);
+    if (!resuming && !p.infected) this.room.outbreak.refillInfectionAmmo(p);
     if (p.infected) p.infectionFirstSpawned = true;
     this.room.combatHistory?.delete(idOf(p));
-    this.room.noteSpawn(pos, p.team, idOf(p), now);
-    this.room.recordCombatPose(p, now);
+    this.room.spawns.noteSpawn(pos, p.team, idOf(p), now);
+    this.room.history.recordCombatPose(p, now);
     if (publish) this.save(e, 'respawn');
     else if (e.socket) e.socket.serializeAttachment(p);
     return true;
@@ -872,9 +872,9 @@ export class InfectionDirector {
     this.room.matchDirty = true;
     if (m.infectionRound >= R.rounds) {
       const matchWinner = m.blueScore > m.redScore ? 'blue' : 'red';
-      this.room.finishMatch(meta, matchWinner, 'rounds', now);
+      this.room.rounds.finishMatch(meta, matchWinner, 'rounds', now);
     } else {
-      this.room.broadcastMatch(meta, now);
+      this.room.rounds.broadcastMatch(meta, now);
       this.notice(
         winner === 'blue' ? 'SURVIVORS WIN' : 'INFECTED WIN',
         `Round ${m.infectionRound} / ${R.rounds} · next round in 6 seconds`,
@@ -927,7 +927,7 @@ export class InfectionDirector {
         p.combatAction = 'ready';
         p.combatActionKind = '';
         p.combatReadyAt = 0;
-        this.room.refillInfectionAmmo(p, spec.weapon);
+        this.room.outbreak.refillInfectionAmmo(p, spec.weapon);
       } else {
         p.infectionReservations ||= [];
         p.infectionReservations.push(item);
@@ -1003,7 +1003,7 @@ export class InfectionDirector {
         p.infectionPressure ||= {};
         p.infectionPressure[attackerId] = now;
         this.save(e);
-        this.room.broadcast({
+        this.room.replication.broadcast({
           t: 'hit',
           attacker: attackerId,
           target: idOf(p),
@@ -1080,7 +1080,7 @@ export class InfectionDirector {
         p.infectionSearchZone = null;
         p.infectionSearch = null;
       }
-      this.room.noteDeath(p, now);
+      this.room.spawns.noteDeath(p, now);
       p.deaths = (p.deaths || 0) + 1;
       if (hostile) {
         a.kills = (a.kills || 0) + 1;
@@ -1119,7 +1119,7 @@ export class InfectionDirector {
       });
     }
     this.save(e);
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'hit',
       attacker: attackerId,
       target: idOf(p),
@@ -1138,8 +1138,8 @@ export class InfectionDirector {
       knockback: force,
     });
     if (dead)
-      this.room.broadcast(
-        this.room.killEvent(attackerId, idOf(p), weapon, now, {
+      this.room.replication.broadcast(
+        this.room.damage.killEvent(attackerId, idOf(p), weapon, now, {
           headshot: !!hitMeta.headshot,
           distance: hitMeta.distance || 0,
         }),
@@ -1177,7 +1177,7 @@ export class InfectionDirector {
     this.reward(attacker, 2);
     a.hp = Math.min(a.maxHp, a.hp + Math.round(a.maxHp * 0.12));
     this.save(attacker);
-    this.room.broadcast({ t: 'infectionConverted', id: idOf(p), attacker: idOf(a), weapon });
+    this.room.replication.broadcast({ t: 'infectionConverted', id: idOf(p), attacker: idOf(a), weapon });
     this.room.matchDirty = true;
     if (!this.entries().some((e) => !e.actor.infected)) this.end(this.room.metaCache, 'red', now, 'infected');
     return true;
@@ -1207,7 +1207,7 @@ export class InfectionDirector {
     p.clawRound = this.match.infectionRound;
     p.clawYaw = p.yaw;
     this.save(e);
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'infectionAttack',
       id: idOf(p),
       attackAt: now,
@@ -1266,7 +1266,7 @@ export class InfectionDirector {
       p.abilityYaw = p.yaw;
       p.spawnProtectedUntil = 0;
       this.save(e);
-      this.room.broadcast({
+      this.room.replication.broadcast({
         t: 'infectionAbility',
         id: idOf(p),
         classId: p.infectionClass,
@@ -1310,7 +1310,7 @@ export class InfectionDirector {
   }
   syncEffects() {
     this.room.matchDirty = true;
-    this.room.broadcast({ t: 'infectionEffects', effects: this.effects });
+    this.room.replication.broadcast({ t: 'infectionEffects', effects: this.effects });
   }
   stepEffects(now) {
     const dt = Math.min(0.15, Math.max(0, (now - (this.lastEffectsAt || now)) / 1000));

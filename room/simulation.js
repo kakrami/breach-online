@@ -26,7 +26,7 @@ export class SimulationService {
       ...meta.settings,
       movement: modMovement(meta.settings),
     };
-    this.room.stepMatch(now, meta);
+    this.room.rounds.stepMatch(now, meta);
     this.room.moon.stepMoonSupply(meta, now);
     const match = meta.match;
     if (matchAllowsRespawn(match)) this.respawnExpiredHumans(now);
@@ -57,7 +57,7 @@ export class SimulationService {
     try {
       while (this.room.simAccumulatorMs + 1e-6 >= SIM_FIXED_STEP_MS && fixedSteps < maxFixedSteps) {
         simAt += SIM_FIXED_STEP_MS;
-        if (matchAllowsMovement(match)) this.room.stepBots(simAt, fixedSeconds, settings, meta);
+        if (matchAllowsMovement(match)) this.room.botLogic.stepBots(simAt, fixedSeconds, settings, meta);
         this.room.simAccumulatorMs -= SIM_FIXED_STEP_MS;
         fixedSteps += 1;
       }
@@ -77,11 +77,11 @@ export class SimulationService {
       if (gameModeSpec(matchMode(meta.match)).cooperative)
         await this.room.ctx.storage.put('bots', this.room.bots);
       this.room.matchDirty = false;
-      void this.room.updateDirectory(this.room.liveSockets().length, meta).catch(() => {});
+      void this.room.presence.updateDirectory(this.room.liveSockets().length, meta).catch(() => {});
     }
     if (now - this.room.lastBotBroadcastAt >= 50) {
       this.room.lastBotBroadcastAt = now;
-      if (this.room.bots.length) this.room.broadcastBots(now);
+      if (this.room.bots.length) this.room.replication.broadcastBots(now);
       else this.room.botBaseline = null;
     }
     if (now - this.room.lastPersistAt >= BOT_PERSIST_INTERVAL_MS) {
@@ -93,7 +93,7 @@ export class SimulationService {
     if (now >= meta.expiresAt - 60_000) {
       meta.expiresAt = now + ROOM_MAX_LIFETIME_MS;
       await this.room.putMeta(meta);
-      void this.room.updateDirectory(this.room.liveSockets().length, meta).catch(() => {});
+      void this.room.presence.updateDirectory(this.room.liveSockets().length, meta).catch(() => {});
     }
   }
   respawnExpiredHumans(now) {
@@ -124,9 +124,10 @@ export class SimulationService {
       const respawned = spawnedPlayerState(player, spawn, team, now);
       socket.serializeAttachment(respawned);
       this.room.combatHistory.delete(respawned.clientId);
-      this.room.recordCombatPose(respawned, now);
-      this.room.broadcast({
+      this.room.history.recordCombatPose(respawned, now);
+      this.room.replication.broadcast({
         t: 'respawn',
+        at: now,
         player: publicPlayer(respawned),
       });
     }
@@ -153,7 +154,7 @@ export class SimulationService {
       );
       player.regenAt += ticks * HEALTH_REGEN_TICK_MS;
       socket.serializeAttachment(player);
-      this.room.broadcast({
+      this.room.replication.broadcast({
         t: 'health',
         id: player.clientId,
         hp: player.hp,
@@ -175,7 +176,7 @@ export class SimulationService {
         bot.hp + ticks * settings.combat.regenPerSecond * (HEALTH_REGEN_TICK_MS / 1000),
       );
       bot.regenAt += ticks * HEALTH_REGEN_TICK_MS;
-      this.room.broadcast({
+      this.room.replication.broadcast({
         t: 'health',
         id: bot.id,
         hp: bot.hp,

@@ -30,7 +30,7 @@ export class MoonService {
     delete meta.moonSupply;
     if (existed) {
       this.room.matchDirty = true;
-      this.room.broadcast({
+      this.room.replication.broadcast({
         t: 'moonSupply',
         flyby: null,
         pickups: [],
@@ -159,7 +159,7 @@ export class MoonService {
         });
         if (pickup.kind === 'ammo') sendLoadout(socket, p);
         else
-          this.room.broadcast({
+          this.room.replication.broadcast({
             t: 'health',
             id: p.clientId,
             hp: p.hp,
@@ -169,7 +169,7 @@ export class MoonService {
       }
     if (changed) {
       this.room.matchDirty = true;
-      this.room.broadcast(this.moonSupplySnapshot(meta, now));
+      this.room.replication.broadcast(this.moonSupplySnapshot(meta, now));
     }
   }
   stepBossAttack(bot, humans, now, dt, settings, meta, moveToward, tryMove) {
@@ -215,7 +215,7 @@ export class MoonService {
         const dx = p.x - bot.x,
           dz = p.z - bot.z,
           d = Math.hypot(dx, dz);
-        this.room.damageHuman(
+        this.room.damage.damageHuman(
           socket,
           p,
           bot.id,

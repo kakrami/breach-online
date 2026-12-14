@@ -207,8 +207,9 @@ export class BotsService {
             previousPatrolNode: -1,
           });
           this.room.combatHistory.delete(bot.id);
-          this.room.broadcast({
+          this.room.replication.broadcast({
             t: 'respawn',
+            at: now,
             player: publicBot(bot),
           });
         }
@@ -258,7 +259,7 @@ export class BotsService {
             bot.ladder = null;
             bot.moveSpeed = 0;
             bot.lastMovedAt = now;
-            this.room.broadcast({
+            this.room.replication.broadcast({
               t: 'ladder',
               id: bot.id,
               seq,
@@ -279,7 +280,7 @@ export class BotsService {
             bot.ladder = null;
             bot.moveSpeed = 0;
             bot.lastMovedAt = now;
-            this.room.broadcast({
+            this.room.replication.broadcast({
               t: 'ladder',
               id: bot.id,
               seq,
@@ -398,7 +399,7 @@ export class BotsService {
           };
           bot.ads = false;
           bot.sprinting = false;
-          this.room.broadcast({
+          this.room.replication.broadcast({
             t: 'ladder',
             id: bot.id,
             seq,
@@ -440,7 +441,7 @@ export class BotsService {
         bot.traversal = plan;
         bot.ads = false;
         bot.sprinting = false;
-        this.room.broadcast({
+        this.room.replication.broadcast({
           t: 'traverse',
           id: bot.id,
           accepted: true,
@@ -776,7 +777,7 @@ export class BotsService {
         ) {
           bot.nextMeleeAt = now + rules.attackMs;
           bot.attackAt = now;
-          this.room.damageHuman(
+          this.room.damage.damageHuman(
             targetEntry.socket,
             target,
             bot.id,
@@ -840,7 +841,7 @@ export class BotsService {
         consider('bot', other, null);
       }
       const nearest = chooseVisibleBotTarget(targetCandidates, bot.targetId, bot.targetLockUntil, now, (item) =>
-        this.room.actorLineOfSight(bot, item.target, now),
+        this.room.effects.actorLineOfSight(bot, item.target, now),
       );
       if (mode === 'infection' && !bot.infected) {
         const entry = {
@@ -1156,7 +1157,7 @@ export class BotsService {
             bot.combatRecoverUntil = now + EQUIPMENT_WEAPON_RECOVER_MS;
             bot.nextEquipmentAt = now + botEquipmentDelay(profile);
             bot.ads = false;
-            this.room.broadcast({
+            this.room.replication.broadcast({
               t: 'throwable',
               ...g,
               at: now,
@@ -1280,6 +1281,6 @@ export class BotsService {
         }
       }
     }
-    for (const bot of this.room.bots || []) this.room.recordCombatPose(bot, now);
+    for (const bot of this.room.bots || []) this.room.history.recordCombatPose(bot, now);
   }
 }

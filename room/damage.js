@@ -165,7 +165,7 @@ export class DamageService {
       finalKill: false,
     };
     if (wasted) {
-      this.room.noteDeath(target, now);
+      this.room.spawns.noteDeath(target, now);
       target.traversal = null;
       target.ladder = null;
       target.spawnProtectedUntil = 0;
@@ -209,7 +209,7 @@ export class DamageService {
     const headshot = !!hitMeta.headshot;
     const distance = Math.max(0, finiteNumber(hitMeta.distance, 0));
     socket.serializeAttachment(target);
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'hit',
       attacker: attackerId,
       target: target.clientId,
@@ -234,7 +234,7 @@ export class DamageService {
         : knockback,
     });
     if (wasted) {
-      this.room.broadcast(
+      this.room.replication.broadcast(
         this.killEvent(attackerId, target.clientId, weapon, now, {
           headshot,
           distance,
@@ -243,7 +243,7 @@ export class DamageService {
         }),
       );
       if (killAward.finalKill)
-        this.room.finishMatch(this.room.metaCache, killAward.winner, killAward.reason || 'score', now);
+        this.room.rounds.finishMatch(this.room.metaCache, killAward.winner, killAward.reason || 'score', now);
     }
     return true;
   }
@@ -289,7 +289,7 @@ export class DamageService {
       finalKill: false,
     };
     if (wasted) {
-      this.room.noteDeath(bot, now);
+      this.room.spawns.noteDeath(bot, now);
       bot.traversal = null;
       bot.ladder = null;
       bot.spawnProtectedUntil = 0;
@@ -313,12 +313,12 @@ export class DamageService {
         match.blueScore += 1;
         match.updatedAt = now;
         this.room.matchDirty = true;
-        this.room.broadcastMatch(this.room.metaCache, now);
+        this.room.rounds.broadcastMatch(this.room.metaCache, now);
       }
     }
     const headshot = !!hitMeta.headshot;
     const distance = Math.max(0, finiteNumber(hitMeta.distance, 0));
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'hit',
       attacker: attackerId,
       target: bot.id,
@@ -342,7 +342,7 @@ export class DamageService {
       knockback,
     });
     if (wasted) {
-      this.room.broadcast(
+      this.room.replication.broadcast(
         this.killEvent(attackerId, bot.id, weapon, now, {
           headshot,
           distance,
@@ -351,7 +351,7 @@ export class DamageService {
         }),
       );
       if (killAward.finalKill)
-        this.room.finishMatch(this.room.metaCache, killAward.winner, killAward.reason || 'score', now);
+        this.room.rounds.finishMatch(this.room.metaCache, killAward.winner, killAward.reason || 'score', now);
     }
     return true;
   }

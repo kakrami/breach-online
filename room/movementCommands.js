@@ -31,7 +31,7 @@ export class MovementCommandsService {
         crouched: false,
         reason: 'abducted',
       });
-      await this.room.stepSimulation(now, meta);
+      await this.room.simulation.stepSimulation(now, meta);
       return;
     }
     if (me.hp > 0) {
@@ -83,7 +83,7 @@ export class MovementCommandsService {
         socket.serializeAttachment(me);
         const stateSeq = Math.max(0, Math.floor(finiteNumber(payload.seq, 0))),
           stateAt = Math.min(now, sanitizeCombatTimestamp(payload.at, now));
-        this.room.broadcast(
+        this.room.replication.broadcast(
           {
             t: 'state',
             id: me.clientId,
@@ -120,7 +120,7 @@ export class MovementCommandsService {
       } else {
         const previousStateAt = finiteNumber(me.lastStateAt, now),
           serverStateGapMs = clamp(now - previousStateAt, 0, 10000);
-        const next = this.room.validateHumanState(me, payload, now, settings),
+        const next = this.room.movement.validateHumanState(me, payload, now, settings),
           combatAt = Math.min(now, sanitizeCombatTimestamp(payload.at, now)),
           stateSeq = Math.max(0, Math.floor(finiteNumber(payload.seq, 0)));
         me = {
@@ -130,7 +130,7 @@ export class MovementCommandsService {
           diagMaxStateGapMs: Math.max(finiteNumber(me.diagMaxStateGapMs, 0), serverStateGapMs),
         };
         socket.serializeAttachment(me);
-        this.room.recordCombatPose(me, combatAt);
+        this.room.history.recordCombatPose(me, combatAt);
         const state = {
           t: 'state',
           id: me.clientId,
@@ -148,7 +148,7 @@ export class MovementCommandsService {
           ladderId: me.ladder?.id || '',
           ladderPhase: me.ladder?.phase || '',
         };
-        this.room.broadcast(state, socket);
+        this.room.replication.broadcast(state, socket);
         if (next.corrected)
           sendJson(socket, {
             t: 'correction',
@@ -173,7 +173,7 @@ export class MovementCommandsService {
         t: 'moveAck',
         probe: payload.probe,
       });
-    await this.room.stepSimulation(now, meta);
+    await this.room.simulation.stepSimulation(now, meta);
     return;
   }
   onLadder({ socket, payload, me, meta, now }) {
@@ -286,7 +286,7 @@ export class MovementCommandsService {
         ladder: publicLadderState(ladder),
       };
       sendJson(socket, event);
-      this.room.broadcast(event, socket);
+      this.room.replication.broadcast(event, socket);
       return;
     }
     if (action === 'dismount') {
@@ -357,7 +357,7 @@ export class MovementCommandsService {
         ladder: null,
       };
       sendJson(socket, event);
-      this.room.broadcast(event, socket);
+      this.room.replication.broadcast(event, socket);
       return;
     }
     if (action === 'detach') {
@@ -407,7 +407,7 @@ export class MovementCommandsService {
         ladder: null,
       };
       sendJson(socket, event);
-      this.room.broadcast(event, socket);
+      this.room.replication.broadcast(event, socket);
       return;
     }
     reject('action');
@@ -528,11 +528,11 @@ export class MovementCommandsService {
       ...plan,
     };
     sendJson(socket, event);
-    this.room.broadcast(event, socket);
+    this.room.replication.broadcast(event, socket);
     return;
   }
   async onSimTick({ meta, now }) {
-    await this.room.stepSimulation(now, meta);
+    await this.room.simulation.stepSimulation(now, meta);
     return;
   }
   async onPing({ socket, payload, me, meta, now }) {
@@ -560,6 +560,6 @@ export class MovementCommandsService {
       socket.serializeAttachment(me);
     }
     await this.room.presence.refreshDirectoryHeartbeat(meta, now);
-    await this.room.stepSimulation(now, meta);
+    await this.room.simulation.stepSimulation(now, meta);
   }
 }

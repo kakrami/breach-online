@@ -60,7 +60,7 @@ export class RoundsService {
     };
   }
   broadcastMatch(meta, now = Date.now(), extra = {}) {
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'match',
       match: publicMatchState(meta.match, now),
       custom: this.room.isCustomMatch(meta),
@@ -229,7 +229,7 @@ export class RoundsService {
       );
     }
     this.room.matchDirty = true;
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'matchReset',
       match: publicMatchState(meta.match, now),
       lastResult: this.room.lastResultCache || null,
@@ -340,7 +340,7 @@ export class RoundsService {
     }
     if (gameModeSpec(mode).cooperative) {
       this.room.bots = [];
-      this.room.broadcast({
+      this.room.replication.broadcast({
         t: 'bots',
         bots: [],
         config: {
@@ -351,7 +351,7 @@ export class RoundsService {
       });
     }
     this.room.matchDirty = true;
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'matchLobby',
       match: publicMatchState(meta.match, now),
       lastResult: this.room.lastResultCache || null,
@@ -362,7 +362,7 @@ export class RoundsService {
       customMapName: meta.customMap?.name || undefined,
       custom: this.room.isCustomMatch(meta),
     });
-    void this.room.updateDirectory(this.room.liveSockets().length, meta).catch(() => {});
+    void this.room.presence.updateDirectory(this.room.liveSockets().length, meta).catch(() => {});
     return true;
   }
   stepMatch(now, meta) {

@@ -22,7 +22,7 @@ export class OutbreakService {
   }
   publishInfectionActor(entry, event = 'infectionRole') {
     if (entry.socket) entry.socket.serializeAttachment(entry.actor);
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: event,
       player: entry.socket ? publicPlayer(entry.actor) : publicBot(entry.actor),
     });
@@ -86,14 +86,15 @@ export class OutbreakService {
           now,
         );
       if (!spawn) {
-        this.room.returnMatchToLobby(meta, now);
+        this.room.rounds.returnMatchToLobby(meta, now);
         return;
       }
       const reset = spawnedPlayerState(player, spawn, 'blue', now);
       socket.serializeAttachment(reset);
       assigned.push(reset);
-      this.room.broadcast({
+      this.room.replication.broadcast({
         t: 'respawn',
+        at: now,
         player: publicPlayer(reset),
       });
     }
@@ -156,7 +157,7 @@ export class OutbreakService {
     }
     if (changed) {
       this.room.matchDirty = true;
-      this.room.broadcast({
+      this.room.replication.broadcast({
         t: 'bots',
         bots: this.room.bots.map(publicBot),
         config: {
@@ -172,7 +173,7 @@ export class OutbreakService {
       players = this.room.liveSockets().map((socket) => socket.deserializeAttachment());
     if (!players.length) return;
     if (!players.some((player) => player.hp > 0)) {
-      this.room.finishMatch(meta, 'red', 'overrun', now);
+      this.room.rounds.finishMatch(meta, 'red', 'overrun', now);
       return;
     }
     if (match.waveRemaining === 0 && !match.nextWaveAt) {
@@ -180,12 +181,12 @@ export class OutbreakService {
       match.nextWaveAt = now + ZOMBIE_WAVE_BREAK_MS;
       match.updatedAt = now;
       this.room.matchDirty = true;
-      this.room.broadcastMatch(meta, now);
+      this.room.rounds.broadcastMatch(meta, now);
     }
     if (match.nextWaveAt) {
       if (now >= match.nextWaveAt) {
         this.beginZombieWave(meta, now);
-        this.room.broadcastMatch(meta, now);
+        this.room.rounds.broadcastMatch(meta, now);
       }
       return;
     }

@@ -166,7 +166,7 @@ export class InfectionField {
     barrier.hp = Math.max(0, barrier.hp - (charge ? R.barricadeHp : 105));
     if (!barrier.hp) this.rebuild();
     this.sync();
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'infectionBreak',
       x: barrier.x,
       y: barrier.y,
@@ -199,7 +199,7 @@ export class InfectionField {
         report.team !== p.team &&
         report.hp > 0 &&
         distance(p, report) < 85 &&
-        this.room.actorLineOfSight(p, report, now)
+        this.room.effects.actorLineOfSight(p, report, now)
           ? report
           : enemies.sort((a, b) => distance(p, a) - distance(p, b))[0],
       kind = 'danger';

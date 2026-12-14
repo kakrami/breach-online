@@ -177,7 +177,7 @@ export class GameRoom {
     } catch {}
     this.pendingLastResult = null;
     this.lastResultRetryAt = 0;
-    if (meta?.code) await this.removeDirectory(meta.code);
+    if (meta?.code) await this.presence.removeDirectory(meta.code);
     // Clear the scheduled wake-up before deleting the room state.
     try {
       await this.ctx.storage.deleteAlarm();
@@ -261,7 +261,7 @@ export class GameRoom {
     });
     const meta = await this.getMeta();
     if (hasReplacement()) return;
-    this.broadcast(
+    this.replication.broadcast(
       {
         t: 'leave',
         id: attachment.clientId,
@@ -280,7 +280,7 @@ export class GameRoom {
       await this.ctx.storage.put('emptySince', now);
       const expiresAt = finiteNumber(meta.expiresAt, 0);
       const cleanupAt = Math.min(expiresAt > 0 ? expiresAt : now, now + EMPTY_ROOM_GRACE_MS);
-      await this.updateDirectory(0, meta, attachment.replaced ? '' : attachment.clientId || '');
+      await this.presence.updateDirectory(0, meta, attachment.replaced ? '' : attachment.clientId || '');
       if (cleanupAt <= now + ALARM_MIN_FUTURE_MS) {
         await this.cleanupRoom(meta);
         return;
@@ -297,8 +297,8 @@ export class GameRoom {
       await this.putMeta(meta);
     }
     await this.scheduleRoomAlarm(expiresAt);
-    await this.updateDirectory(live.length, meta, attachment.replaced ? '' : attachment.clientId || '');
-    if (!attachment.replaced && attachment.godMode) this.broadcastMatch(meta, now);
+    await this.presence.updateDirectory(live.length, meta, attachment.replaced ? '' : attachment.clientId || '');
+    if (!attachment.replaced && attachment.godMode) this.rounds.broadcastMatch(meta, now);
   }
   async webSocketError(socket) {
     const departure = this.finishSocket(socket, 'error');
@@ -342,7 +342,7 @@ export class GameRoom {
       if (expiresAt <= now + ALARM_MIN_FUTURE_MS) {
         meta.expiresAt = now + ROOM_MAX_LIFETIME_MS;
         await this.putMeta(meta);
-        await this.updateDirectory(live.length, meta);
+        await this.presence.updateDirectory(live.length, meta);
       }
       await this.scheduleRoomAlarm(meta.expiresAt);
     } catch (error) {
@@ -354,88 +354,10 @@ export class GameRoom {
       // legitimate alarm, while a broken stale room remains dormant.
     }
   }
-  recordCombatPose(...args) {
-    return this.history.recordCombatPose(...args);
+  fetch(request) {
+    return this.admission.fetch(request);
   }
-  combatPoseAt(...args) {
-    return this.history.combatPoseAt(...args);
-  }
-  noteDeath(...args) {
-    return this.spawns.noteDeath(...args);
-  }
-  noteSpawn(...args) {
-    return this.spawns.noteSpawn(...args);
-  }
-  freezeHumanState(...args) {
-    return this.rounds.freezeHumanState(...args);
-  }
-  broadcastMatch(...args) {
-    return this.rounds.broadcastMatch(...args);
-  }
-  finishMatch(...args) {
-    return this.rounds.finishMatch(...args);
-  }
-  prepareRound(...args) {
-    return this.rounds.prepareRound(...args);
-  }
-  returnMatchToLobby(...args) {
-    return this.rounds.returnMatchToLobby(...args);
-  }
-  infectionActors(...args) {
-    return this.outbreak.infectionActors(...args);
-  }
-  publishInfectionActor(...args) {
-    return this.outbreak.publishInfectionActor(...args);
-  }
-  refillInfectionAmmo(...args) {
-    return this.outbreak.refillInfectionAmmo(...args);
-  }
-  stepMatch(...args) {
-    return this.rounds.stepMatch(...args);
-  }
-  consumeJoinTicket(...args) {
-    return this.access.consumeJoinTicket(...args);
-  }
-  fetch(...args) {
-    return this.admission.fetch(...args);
-  }
-  webSocketMessage(...args) {
-    return this.messages.webSocketMessage(...args);
-  }
-  validateHumanState(...args) {
-    return this.movement.validateHumanState(...args);
-  }
-  stepSimulation(...args) {
-    return this.simulation.stepSimulation(...args);
-  }
-  respawnExpiredHumans(...args) {
-    return this.simulation.respawnExpiredHumans(...args);
-  }
-  stepRegeneration(...args) {
-    return this.simulation.stepRegeneration(...args);
-  }
-  stepBots(...args) {
-    return this.botLogic.stepBots(...args);
-  }
-  actorLineOfSight(...args) {
-    return this.effects.actorLineOfSight(...args);
-  }
-  damageHuman(...args) {
-    return this.damage.damageHuman(...args);
-  }
-  killEvent(...args) {
-    return this.damage.killEvent(...args);
-  }
-  broadcastBots(...args) {
-    return this.replication.broadcastBots(...args);
-  }
-  broadcast(...args) {
-    return this.replication.broadcast(...args);
-  }
-  updateDirectory(...args) {
-    return this.presence.updateDirectory(...args);
-  }
-  removeDirectory(...args) {
-    return this.presence.removeDirectory(...args);
+  webSocketMessage(socket, message) {
+    return this.messages.webSocketMessage(socket, message);
   }
 }

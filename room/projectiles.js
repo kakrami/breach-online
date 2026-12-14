@@ -102,7 +102,7 @@ export class ProjectilesService {
         },
         now,
       );
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'shot',
       id,
       ownerId,
@@ -190,7 +190,7 @@ export class ProjectilesService {
           let nearest = null;
           const consider = (kind, target, socket = null) => {
             const collisionTarget = {
-                ...this.room.combatPoseAt(target, segmentAt - finiteNumber(bullet.targetRewindMs, 0)),
+                ...this.room.history.combatPoseAt(target, segmentAt - finiteNumber(bullet.targetRewindMs, 0)),
                 weakpointActive: bossWeakpointActive(target, segmentAt),
               },
               hit = this.room.world.serverCollision.projectileSegmentHitZone(
@@ -258,7 +258,7 @@ export class ProjectilesService {
               bullet.traveledDistance += segmentDistance * worldT;
               if (bullet.explosionRadius > 0) this.room.effects.explodeProjectile(bullet, now, settings);
               else
-                this.room.broadcast({
+                this.room.replication.broadcast({
                   t: 'bulletImpact',
                   id: bullet.id,
                   ownerId: bullet.ownerId,
@@ -300,7 +300,7 @@ export class ProjectilesService {
                 y: 1.4,
               };
               if (nearest.kind === 'human')
-                this.room.damageHuman(
+                this.room.damage.damageHuman(
                   nearest.socket,
                   target,
                   bullet.ownerId,
@@ -367,7 +367,7 @@ export class ProjectilesService {
           const shieldBefore = target.shieldHp || 0;
           const damageApplied =
             nearest.kind === 'human'
-              ? this.room.damageHuman(
+              ? this.room.damage.damageHuman(
                   nearest.socket,
                   target,
                   bullet.ownerId,
@@ -409,7 +409,7 @@ export class ProjectilesService {
                   },
                 );
           if (damageApplied)
-            this.room.broadcast({
+            this.room.replication.broadcast({
               t: 'bulletImpact',
               id: bullet.id,
               ownerId: bullet.ownerId,
@@ -461,7 +461,7 @@ export class ProjectilesService {
         now - bullet.lastBroadcast >= EXPLOSIVE_PROJECTILE_BROADCAST_MS
       ) {
         bullet.lastBroadcast = now;
-        this.room.broadcast({
+        this.room.replication.broadcast({
           t: 'projectileState',
           id: bullet.id,
           weapon: bullet.weapon,
@@ -481,7 +481,7 @@ export class ProjectilesService {
   endBullet(id, reason) {
     if (!this.room.bullets.has(id)) return;
     this.room.bullets.delete(id);
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'bulletEnd',
       id,
       reason,

@@ -75,7 +75,7 @@ export class LobbyCommandsService {
       name: me.name,
       rev,
     });
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'lobbyPlayer',
       player: publicPlayer(me),
     });
@@ -97,7 +97,7 @@ export class LobbyCommandsService {
     if (channel === 'team') {
       for (const target of this.room.liveSockets())
         if (normalizeTeam(target.deserializeAttachment()?.team) === message.team) sendJson(target, message);
-    } else this.room.broadcast(message);
+    } else this.room.replication.broadcast(message);
     return;
   }
   async onStartMatch({ socket, payload, me, meta, now, settings }) {
@@ -199,25 +199,25 @@ export class LobbyCommandsService {
     }
     me.killstreakSelection = normalizeKillstreakSelection(setup.killstreakSelection ?? me.killstreakSelection);
     socket.serializeAttachment(me);
-    const ready = this.room.prepareRound(meta, now);
+    const ready = this.room.rounds.prepareRound(meta, now);
     if (!ready && mode !== 'infection') {
       this.room.bots = makeBots(this.room.world, meta.blueBots, meta.redBots, mode);
-      this.room.returnMatchToLobby(meta, now);
-      this.room.broadcast({
+      this.room.rounds.returnMatchToLobby(meta, now);
+      this.room.replication.broadcast({
         t: 'notice',
         tone: 'error',
         text: 'No clear starting positions. Reduce the roster or choose another map.',
       });
     } else if (mode === 'infection' && (!ready || meta.match.infectionWaitReason === 'safe_spawns')) {
-      this.room.returnMatchToLobby(meta, now);
-      this.room.broadcast({
+      this.room.rounds.returnMatchToLobby(meta, now);
+      this.room.replication.broadcast({
         t: 'infectionStartBlocked',
         message: 'This map cannot safely fit this Infection roster. Choose another map or reduce participants.',
       });
     }
     await this.room.putMeta(meta);
     if (matchMode(meta.match) !== 'infection') await this.room.ctx.storage.put('bots', this.room.bots);
-    await this.room.updateDirectory(this.room.liveSockets().length, meta);
+    await this.room.presence.updateDirectory(this.room.liveSockets().length, meta);
     return;
   }
   async onReturnLobby({ socket, me, meta, now }) {
@@ -239,7 +239,7 @@ export class LobbyCommandsService {
       });
       return;
     }
-    this.room.returnMatchToLobby(meta, now);
+    this.room.rounds.returnMatchToLobby(meta, now);
     await this.room.putMeta(meta);
     if (matchMode(meta.match) !== 'infection') await this.room.ctx.storage.put('bots', this.room.bots);
     return;
@@ -263,8 +263,8 @@ export class LobbyCommandsService {
     if (me.godMode) refreshUnlimitedResources(me);
     socket.serializeAttachment(me);
     await this.room.putMeta(meta);
-    await this.room.updateDirectory(this.room.liveSockets().length, meta);
-    this.room.broadcast({
+    await this.room.presence.updateDirectory(this.room.liveSockets().length, meta);
+    this.room.replication.broadcast({
       t: 'god',
       id: me.clientId,
       enabled: me.godMode,
@@ -330,11 +330,11 @@ export class LobbyCommandsService {
         accepted: true,
         pendingTeam: '',
       });
-      this.room.broadcast({
+      this.room.replication.broadcast({
         t: 'lobbyPlayer',
         player: publicPlayer(me),
       });
-      await this.room.updateDirectory(this.room.liveSockets().length, meta);
+      await this.room.presence.updateDirectory(this.room.liveSockets().length, meta);
       return;
     }
     // God Mode is an explicit live-edit state: team changes take effect in place
@@ -348,11 +348,11 @@ export class LobbyCommandsService {
         accepted: true,
         pendingTeam: '',
       });
-      this.room.broadcast({
+      this.room.replication.broadcast({
         t: 'lobbyPlayer',
         player: publicPlayer(me),
       });
-      await this.room.updateDirectory(this.room.liveSockets().length, meta);
+      await this.room.presence.updateDirectory(this.room.liveSockets().length, meta);
       return;
     }
     if (nextTeam === currentTeam) {
@@ -416,8 +416,8 @@ export class LobbyCommandsService {
       if (target.godMode) refreshUnlimitedResources(target);
       targetSocket.serializeAttachment(target);
       await this.room.putMeta(meta);
-      await this.room.updateDirectory(this.room.liveSockets().length, meta);
-      this.room.broadcast({
+      await this.room.presence.updateDirectory(this.room.liveSockets().length, meta);
+      this.room.replication.broadcast({
         t: 'god',
         id: target.clientId,
         enabled: target.godMode,
@@ -466,9 +466,9 @@ export class LobbyCommandsService {
       if (godDisabled) target.godMode = false;
       targetSocket.serializeAttachment(target);
       await this.room.putMeta(meta);
-      await this.room.updateDirectory(this.room.liveSockets().length, meta);
+      await this.room.presence.updateDirectory(this.room.liveSockets().length, meta);
       if (godDisabled) {
-        this.room.broadcast({
+        this.room.replication.broadcast({
           t: 'god',
           id: targetId,
           enabled: false,
@@ -480,7 +480,7 @@ export class LobbyCommandsService {
           unlimited: false,
         });
       }
-      this.room.broadcast({
+      this.room.replication.broadcast({
         t: 'adminRole',
         id: targetId,
         enabled: target.admin,
@@ -544,7 +544,7 @@ export class LobbyCommandsService {
       meta.match.cheatsUsed = true;
     meta.settings = nextSettings;
     await this.room.putMeta(meta);
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'settings',
       settings: nextSettings,
       accepted: true,
@@ -553,7 +553,7 @@ export class LobbyCommandsService {
       by: me.clientId,
       custom: this.room.isCustomMatch(meta),
     });
-    await this.room.updateDirectory(this.room.liveSockets().length, meta);
+    await this.room.presence.updateDirectory(this.room.liveSockets().length, meta);
     return;
   }
   async onAdminBots({ socket, payload, me, meta }) {
@@ -610,7 +610,7 @@ export class LobbyCommandsService {
       redBots,
       difficulty: meta.botDifficulty,
     };
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'bots',
       config,
       bots: this.room.bots.map(publicBot),
@@ -619,7 +619,7 @@ export class LobbyCommandsService {
       const p = s.deserializeAttachment() || {};
       return p.clientId && !p.replaced;
     }).length;
-    await this.room.updateDirectory(players, meta);
+    await this.room.presence.updateDirectory(players, meta);
     return;
   }
 }

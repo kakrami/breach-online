@@ -246,7 +246,7 @@ export class MessagesService {
           alive: me.hp > 0,
         },
       });
-      await this.room.stepSimulation(now, meta);
+      await this.room.simulation.stepSimulation(now, meta);
       return;
     }
     if (payload.t === 'state') {

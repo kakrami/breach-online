@@ -184,7 +184,7 @@ export class RewardsService {
       });
     }
     const activeEffect = this.room.killstreakEffects[this.room.killstreakEffects.length - 1];
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'killstreakFx',
       phase: 'start',
       kind: id,
@@ -257,7 +257,7 @@ export class RewardsService {
           },
         });
       else
-        this.room.damageHuman(entry.socket, actor, ownerId, damage, weapon, knockback, now, '', settings, {
+        this.room.damage.damageHuman(entry.socket, actor, ownerId, damage, weapon, knockback, now, '', settings, {
           distance: d,
           blast: true,
           source: {
@@ -296,7 +296,7 @@ export class RewardsService {
           killAt,
           done: false,
         });
-        this.room.broadcast({
+        this.room.replication.broadcast({
           t: 'killstreakFx',
           phase: 'ufoAbduct',
           kind: 'ufo',
@@ -339,7 +339,7 @@ export class RewardsService {
           },
         );
       else
-        this.room.damageHuman(
+        this.room.damage.damageHuman(
           entry.socket,
           entry.actor,
           effect.ownerId,
@@ -408,7 +408,7 @@ export class RewardsService {
         : structure.z + (Math.random() - 0.5) * halfD * 1.5,
       y = structureRoofY(this.room.world, structure) + 0.12,
       radius = 6.6;
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'killstreakFx',
       phase: 'lightningStrike',
       kind: 'lightning',
@@ -453,7 +453,7 @@ export class RewardsService {
           },
         });
       else
-        this.room.damageHuman(
+        this.room.damage.damageHuman(
           entry.socket,
           actor,
           effect.ownerId,
@@ -492,7 +492,7 @@ export class RewardsService {
       if (!impact.warned && now >= impact.warnAt) {
         impact.warned = true;
         const y = this.room.world.geometry.worldSupportHeight(impact.x, impact.z, 1000, false, 0.05);
-        this.room.broadcast({
+        this.room.replication.broadcast({
           t: 'killstreakFx',
           phase: 'asteroidIncoming',
           kind: 'asteroids',
@@ -534,7 +534,7 @@ export class RewardsService {
         },
         now,
       );
-      this.room.broadcast({
+      this.room.replication.broadcast({
         t: 'killstreakFx',
         phase: 'asteroidImpact',
         kind: 'asteroids',
@@ -596,7 +596,7 @@ export class RewardsService {
           source: null,
         });
       else
-        this.room.damageHuman(
+        this.room.damage.damageHuman(
           entry.socket,
           actor,
           effect.ownerId,
@@ -613,7 +613,7 @@ export class RewardsService {
           },
         );
     }
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'killstreakFx',
       phase: 'solarBlast',
       kind: 'solarnuke',
@@ -640,7 +640,7 @@ export class RewardsService {
               ? effect.impacts.every((item) => item.done) || now >= effect.endsAt + 1000
               : now >= effect.endsAt;
       if (complete) {
-        this.room.broadcast({
+        this.room.replication.broadcast({
           t: 'killstreakFx',
           phase: 'end',
           kind: effect.kind,

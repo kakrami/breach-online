@@ -107,7 +107,7 @@ export class SpawnsService {
       terrainHeight: this.room.world.geometry.terrainHeight,
       blockedAt: (x, z, y) =>
         this.room.world.worldCollision.worldBlockedAt(x, z, y, PLAYER_HEIGHT, PLAYER_RADIUS),
-      lineOfSight: (spawn, actor) => this.room.actorLineOfSight(spawn, actor, now),
+      lineOfSight: (spawn, actor) => this.room.effects.actorLineOfSight(spawn, actor, now),
     };
     let result = spawns.chooseSafeSpawn(options);
     // The scoring helper returns an unvalidated default when no point qualifies.

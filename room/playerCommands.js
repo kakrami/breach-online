@@ -161,7 +161,7 @@ export class PlayerCommandsService {
       kind,
       reason: accepted ? '' : 'not_ready',
     });
-    if (accepted) await this.room.stepSimulation(now, meta);
+    if (accepted) await this.room.simulation.stepSimulation(now, meta);
     return;
   }
   onEquipmentAction({ socket, payload, me, meta, now }) {
@@ -206,7 +206,7 @@ export class PlayerCommandsService {
       if (me.reloadAt) {
         me.reloadAt = 0;
         me.reloadWeapon = '';
-        this.room.broadcast(
+        this.room.replication.broadcast(
           {
             t: 'reload',
             id: me.clientId,
@@ -322,7 +322,7 @@ export class PlayerCommandsService {
     if (interruptShotgunReload) {
       me.reloadAt = 0;
       me.reloadWeapon = '';
-      this.room.broadcast(
+      this.room.replication.broadcast(
         {
           t: 'reload',
           id: me.clientId,
@@ -362,7 +362,7 @@ export class PlayerCommandsService {
         accepted: false,
         reason: 'empty',
       });
-      this.room.broadcast(
+      this.room.replication.broadcast(
         {
           t: 'reload',
           id: me.clientId,
@@ -376,7 +376,7 @@ export class PlayerCommandsService {
     const requestedShotAt = sanitizeCombatTimestamp(payload.shotAt, now),
       stateAt = finiteNumber(me.lastCombatStateAt, requestedShotAt),
       shotAt = clamp(requestedShotAt, stateAt - 12, Math.min(now, stateAt + 40)),
-      shooterPose = this.room.combatPoseAt(me, shotAt),
+      shooterPose = this.room.history.combatPoseAt(me, shotAt),
       reticle = safeShotAim(me, payload),
       flashPower = activeFlashPower(me, now),
       targetRewindMs =
@@ -473,7 +473,7 @@ export class PlayerCommandsService {
       unlimited,
     });
     if (autoReloadStarted)
-      this.room.broadcast(
+      this.room.replication.broadcast(
         {
           t: 'reload',
           id: me.clientId,
@@ -482,7 +482,7 @@ export class PlayerCommandsService {
         },
         socket,
       );
-    await this.room.stepSimulation(now, meta);
+    await this.room.simulation.stepSimulation(now, meta);
     return;
   }
   async onThrow({ socket, payload, me, meta, now }) {
@@ -594,12 +594,12 @@ export class PlayerCommandsService {
       lastBroadcast: now,
     };
     this.room.throwables.set(id, g);
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'throwable',
       ...g,
       at: now,
     });
-    await this.room.stepSimulation(now, meta);
+    await this.room.simulation.stepSimulation(now, meta);
     return;
   }
   onReload({ socket, payload, me, now, settings }) {
@@ -671,7 +671,7 @@ export class PlayerCommandsService {
       action: 'reload',
       accepted: true,
     });
-    this.room.broadcast(
+    this.room.replication.broadcast(
       {
         t: 'reload',
         id: me.clientId,
@@ -723,7 +723,7 @@ export class PlayerCommandsService {
       me.reloadWeapon = '';
       me.weaponReadyAt = now + WEAPON_SWITCH_LOCK_MS;
       socket.serializeAttachment(me);
-      this.room.broadcast(
+      this.room.replication.broadcast(
         {
           t: 'weapon',
           id: me.clientId,
@@ -792,7 +792,7 @@ export class PlayerCommandsService {
         pending: false,
         rev,
       });
-      this.room.broadcast({
+      this.room.replication.broadcast({
         t: 'lobbyPlayer',
         player: publicPlayer(me),
         rev,

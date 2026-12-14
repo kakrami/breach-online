@@ -31,7 +31,7 @@ export class InventoryService {
       accepted: true,
     });
     if (action === 'reloadShell')
-      this.room.broadcast(
+      this.room.replication.broadcast(
         {
           t: 'reloadShell',
           id: me.clientId,

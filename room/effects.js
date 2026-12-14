@@ -114,7 +114,7 @@ export class EffectsService {
               if (hitZ || ambiguous) g.vz = -g.vz * 0.34;
               g.vx *= 0.82;
               g.vz *= 0.82;
-              this.room.broadcast({
+              this.room.replication.broadcast({
                 t: 'throwableImpact',
                 id: g.id,
                 kind: g.kind,
@@ -212,7 +212,7 @@ export class EffectsService {
               g.rolling = false;
             }
           }
-          this.room.broadcast({
+          this.room.replication.broadcast({
             t: 'throwableImpact',
             id: g.id,
             kind: g.kind,
@@ -230,7 +230,7 @@ export class EffectsService {
       }
       if (now - g.lastBroadcast >= THROWABLE_BROADCAST_MS) {
         g.lastBroadcast = now;
-        this.room.broadcast({
+        this.room.replication.broadcast({
           t: 'throwableState',
           id: g.id,
           x: g.x,
@@ -249,7 +249,7 @@ export class EffectsService {
         else if (g.kind === 'smoke') this.detonateSmoke(g, now);
         else this.explodeThrowable(g, now, settings);
         this.room.throwables.delete(id);
-        this.room.broadcast({
+        this.room.replication.broadcast({
           t: 'throwableEnd',
           id: g.id,
         });
@@ -352,7 +352,7 @@ export class EffectsService {
     }
     g.lastActorHitId = hit.id;
     g.lastActorHitAt = at;
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'throwableImpact',
       id: g.id,
       kind: g.kind,
@@ -369,7 +369,7 @@ export class EffectsService {
   }
   detonateFlash(g, now) {
     const radius = FLASH_RADIUS;
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'flashDetonate',
       id: g.id,
       x: g.x,
@@ -442,7 +442,7 @@ export class EffectsService {
       expiresAt: now + SMOKE_DURATION_MS,
     };
     this.room.smokeClouds.set(g.id, cloud);
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'smokeDetonate',
       ...cloud,
     });
@@ -481,7 +481,7 @@ export class EffectsService {
       if (self) damage = Math.round(damage * (frag ? 0.68 : 0.72));
       const n = Math.hypot(dx, dz) || 1,
         force = 0.28 + 0.72 * Math.sqrt(clamp(damage / maxDamage, 0, 1));
-      this.room.damageHuman(
+      this.room.damage.damageHuman(
         socket,
         p,
         g.ownerId,
@@ -559,7 +559,7 @@ export class EffectsService {
       },
       now,
     );
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'explosion',
       id: g.id,
       x: g.x,
@@ -639,7 +639,7 @@ export class EffectsService {
           },
         );
       else
-        this.room.damageHuman(
+        this.room.damage.damageHuman(
           socket,
           target,
           bullet.ownerId,
@@ -678,7 +678,7 @@ export class EffectsService {
       },
       now,
     );
-    this.room.broadcast({
+    this.room.replication.broadcast({
       t: 'explosion',
       id: bullet.id,
       x: bullet.x,

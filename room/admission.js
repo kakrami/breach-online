@@ -152,7 +152,7 @@ export class AdmissionService {
       this.room.bots = makeBots(this.room.world, blueBots, redBots, mode);
       await this.room.ctx.storage.put('bots', this.room.bots);
       await this.room.scheduleRoomAlarm(meta.expiresAt);
-      await this.room.updateDirectory(0, meta);
+      await this.room.presence.updateDirectory(0, meta);
       return json(
         request,
         this.room.env,
@@ -252,7 +252,7 @@ export class AdmissionService {
         },
         409,
       );
-    const join = await this.room.consumeJoinTicket(url.searchParams.get('ticket'));
+    const join = await this.room.access.consumeJoinTicket(url.searchParams.get('ticket'));
     if (!join)
       return json(
         request,
@@ -581,14 +581,14 @@ export class AdmissionService {
     sendJson(server, this.room.moon.moonSupplySnapshot(meta));
     if (matchMode(meta.match) === 'infection')
       sendJson(server, this.room.infection.field.snapshot(attachment.team));
-    this.room.broadcast(
+    this.room.replication.broadcast(
       {
         t: 'join',
         player: publicPlayer(attachment),
       },
       server,
     );
-    await this.room.updateDirectory(liveMembers.length + 1, meta);
+    await this.room.presence.updateDirectory(liveMembers.length + 1, meta);
     return new Response(null, {
       status: 101,
       webSocket: client,
