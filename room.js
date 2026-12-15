@@ -43,10 +43,12 @@ import {
   ROOM_MAX_LIFETIME_MS,
 } from './core/limits.js';
 import { botCountsFromMeta, botRosterMatchesConfig, reconcileBots } from './core/roster.js';
+import { Room as DuelRoom, roomPath } from './duel-room.js';
 export class GameRoom {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
+    if (ctx.id?.name?.startsWith('duel:')) return;
     this.bots = null;
     this.bullets = new Map();
     this.throwables = new Map();
@@ -243,7 +245,9 @@ export class GameRoom {
     const attachment = socket.deserializeAttachment() || {};
     if (attachment.replaced || !attachment.clientId) return;
     const hasReplacement = () =>
-      this.liveSockets(socket).some((other) => other.deserializeAttachment()?.clientId === attachment.clientId);
+      this.liveSockets(socket).some(
+        (other) => other.deserializeAttachment()?.clientId === attachment.clientId,
+      );
     if (hasReplacement()) return;
     // An error callback can run while the old socket still appears in the room.
     if (source === 'error') {
@@ -297,7 +301,11 @@ export class GameRoom {
       await this.putMeta(meta);
     }
     await this.scheduleRoomAlarm(expiresAt);
-    await this.presence.updateDirectory(live.length, meta, attachment.replaced ? '' : attachment.clientId || '');
+    await this.presence.updateDirectory(
+      live.length,
+      meta,
+      attachment.replaced ? '' : attachment.clientId || '',
+    );
     if (!attachment.replaced && attachment.godMode) this.rounds.broadcastMatch(meta, now);
   }
   async webSocketError(socket) {
@@ -355,6 +363,15 @@ export class GameRoom {
     }
   }
   fetch(request) {
+    if (roomPath.test(new URL(request.url).pathname)) {
+      const [client, server] = Object.values(new WebSocketPair());
+      server.accept();
+      this.duel ??= new DuelRoom(() => {
+        this.duel = null;
+      });
+      this.duel.attach(server);
+      return new Response(null, { status: 101, webSocket: client });
+    }
     return this.admission.fetch(request);
   }
   webSocketMessage(socket, message) {

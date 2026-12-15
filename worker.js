@@ -4,6 +4,7 @@ import { GAME_VERSION } from './core/world.js';
 import { mapLibraryStub, directoryStub } from './core/services.js';
 import { normalizeRoomCode, safeClientId, safeClientAuth, sha256Hex, makeRoomCode } from './core/identity.js';
 import { finiteNumber } from './core/math.js';
+import { roomPath } from './duel-room.js';
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -27,6 +28,14 @@ export default {
         },
         403,
       );
+    }
+    const duel = roomPath.exec(url.pathname);
+    if (duel) {
+      if (!request.headers.get('Origin')) return new Response('Origin required', { status: 403 });
+      if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
+        return new Response('WebSocket required', { status: 426 });
+      const id = env.ROOMS.idFromName('duel:' + duel[1]);
+      return env.ROOMS.get(id).fetch(request);
     }
     if (url.pathname === '/health') {
       return json(request, env, {
