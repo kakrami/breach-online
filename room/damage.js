@@ -225,6 +225,15 @@ export class DamageService {
       directImpact: !!hitMeta.directImpact,
       wasted,
       respawnAt: target.wastedUntil || 0,
+      // Ordered after the last motion checkpoint and before any later input.
+      impulse: wasted
+        ? undefined
+        : {
+            kx: target.knockVelocityX,
+            kz: target.knockVelocityZ,
+            vy: target.verticalVelocity ?? 0,
+            grounded: target.serverGrounded !== false,
+          },
       knockback: wasted
         ? {
             x: knockback.x * 1.35,
@@ -238,6 +247,7 @@ export class DamageService {
         this.killEvent(attackerId, target.clientId, weapon, now, {
           headshot,
           distance,
+          shotAt: this.room.bullets.get(bulletId)?.born,
           multiKill: killAward.multiKill,
           finalKill: killAward.finalKill,
         }),
@@ -346,6 +356,7 @@ export class DamageService {
         this.killEvent(attackerId, bot.id, weapon, now, {
           headshot,
           distance,
+          shotAt: this.room.bullets.get(bulletId)?.born,
           multiKill: killAward.multiKill,
           finalKill: killAward.finalKill,
         }),
@@ -395,6 +406,7 @@ export class DamageService {
     const victim = this.findCombatant(victimId);
     return {
       t: 'kill',
+      shotAt: meta.shotAt,
       at: now,
       weapon: [
         'claw',

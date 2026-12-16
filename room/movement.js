@@ -366,11 +366,10 @@ export class MovementService {
       grounded: me.serverGrounded !== false && Math.abs(me.y - onFloor) <= 0.28,
     };
     const commands = Array.isArray(payload.steps) ? payload.steps : [];
-    let moveBudgetSec = clamp(
-      finiteNumber(me.moveBudgetSec, MOVE_BUDGET_INITIAL_SEC) + budgetElapsed,
-      0,
-      MOVE_BUDGET_MAX_SEC,
-    );
+    // Charge this packet before capping carry. Capping first erased almost
+    // the entire jitter allowance each time a full 10-step batch arrived.
+    let moveBudgetSec =
+      clamp(finiteNumber(me.moveBudgetSec, MOVE_BUDGET_INITIAL_SEC), 0, MOVE_BUDGET_MAX_SEC) + budgetElapsed;
     let lastGroundedAt = finiteNumber(me.lastGroundedAt, 0);
     const count = Math.min(commands.length, MAX_BATCH, Math.floor((moveBudgetSec + 1e-7) / STEP));
     let speedViolation = count !== commands.length;
@@ -395,6 +394,10 @@ export class MovementService {
       integrate(input, STEP);
       moveBudgetSec = Math.max(0, moveBudgetSec - STEP);
     }
+    // Preserve at most the initial timing margin for a full packet. This
+    // cap never grants credit and small packets retain their old burst limit.
+    const carryLimit = Math.max(MOVE_BUDGET_INITIAL_SEC, MOVE_BUDGET_MAX_SEC - count * STEP);
+    moveBudgetSec = Math.min(moveBudgetSec, carryLimit);
     // No sampled drive on a paused client. Gravity still runs, without inventing
     // horizontal input. Do not spend the same time twice on the next batch.
     if (!commands.length && !body.grounded && (!Array.isArray(payload.steps) || payload.paused)) {
