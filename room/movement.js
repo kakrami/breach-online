@@ -1,15 +1,15 @@
+import {
+  STEP,
+  MAX_BATCH,
+  CROUCH,
+  motionSpace,
+  checkedDrive,
+  stepCharacter,
+} from '../character-motion.js';
 import { actorDimensions, roleMovement } from '../actor-rules.js';
-import { PLAYER_HEIGHT, PLAYER_RADIUS, MAX_STEP_HEIGHT } from '../world-geometry.js';
+import { PLAYER_HEIGHT, PLAYER_RADIUS } from '../world-geometry.js';
+import { resolveWeaponSpec, CROUCH_HEIGHT, CROUCH_SPEED_MULTIPLIER } from '../game-config.js';
 import {
-  resolveWeaponSpec,
-  CROUCH_HEIGHT,
-  CROUCH_SPEED_MULTIPLIER,
-  GROUND_FOLLOW_DROP,
-} from '../game-config.js';
-import {
-  advanceVerticalMotion,
-  advanceKnockback,
-  sweepHorizontalMovement,
   traversalPose,
   LADDER_CLIMB_SPEED,
   ladderById,
@@ -85,6 +85,8 @@ export class MovementService {
       z: pose.z,
       verticalVelocity: 0,
       serverGrounded: false,
+      driveX: 0,
+      driveZ: 0,
       moveSpeed: 0,
       lastVerticalAt: now,
     };
@@ -122,6 +124,8 @@ export class MovementService {
       y: clamp(finiteNumber(me.y, ladder.bottomY), ladder.bottomY, ladder.topY - 0.1),
       verticalVelocity: 0,
       serverGrounded: false,
+      driveX: 0,
+      driveZ: 0,
       moveSpeed: 0,
       lastVerticalAt: now,
     };
@@ -149,8 +153,7 @@ export class MovementService {
     // the server clock, may never move backward, and is capped at the current
     // server time plus the same small lead allowed for combat timestamps.
     const previousMovementClock = finiteNumber(me.movementClockAt, finiteNumber(me.lastStateAt, now));
-    const elapsed = clamp((now - previousMovementClock) / 1000, 0, MAX_STATE_ELAPSED_SEC),
-      movementClockAt = Math.max(previousMovementClock, now);
+    const movementClockAt = Math.max(previousMovementClock, now);
     const previousClientClock = finiteNumber(me.lastMovementClientAt, previousMovementClock);
     const requestedClientClock = finiteNumber(payload.at, now);
     // Bound the sample timeline to one catch-up window. Ordered samples can
@@ -184,6 +187,8 @@ export class MovementService {
           pitch: clamp(finiteNumber(payload.pitch, me.pitch), -1.4, 1.4),
           ads: false,
           adsAmount: 0,
+          driveX: 0,
+          driveZ: 0,
           moveSpeed: 0,
         },
       };
@@ -317,7 +322,6 @@ export class MovementService {
       );
       sprintFireReadyAt = Math.max(sprintFireReadyAt, now + sprintOutMs);
     }
-    const playerHeight = crouched ? CROUCH_HEIGHT : PLAYER_HEIGHT;
     const movementWeaponSpec = resolveWeaponSpec(
         safeWeapon(me.weapon),
         attachmentsForPlayerWeapon(me, me.weapon),
@@ -325,7 +329,8 @@ export class MovementService {
       adsMoveSpeedScale = clamp(finiteNumber(movementWeaponSpec.adsMoveSpeedScale, 1), 0.5, 1),
       adsWalkSpeed = settings.movement.walkSpeed * adsMoveSpeedScale,
       adsMoveAmount = adsAmount * adsAmount * (3 - 2 * adsAmount);
-    const baseSpeed = settings.movement.runSpeed + (adsWalkSpeed - settings.movement.runSpeed) * adsMoveAmount;
+    const baseSpeed =
+      settings.movement.runSpeed + (adsWalkSpeed - settings.movement.runSpeed) * adsMoveAmount;
     const currentAllowedSpeed = sliding
       ? settings.movement.runSpeed * SLIDE_START_SPEED_MULTIPLIER
       : baseSpeed * (sprinting ? SPRINT_SPEED_MULTIPLIER : 1) * (crouched ? CROUCH_SPEED_MULTIPLIER : 1);
@@ -342,174 +347,94 @@ export class MovementService {
     // the previous state. Validate that interval against the faster legitimate
     // state so sprint/slide transitions do not cause correction snaps.
     const allowedSpeed = Math.max(currentAllowedSpeed, previousAllowedSpeed);
-    const knock = advanceKnockback(
-      finiteNumber(me.knockVelocityX, 0),
-      finiteNumber(me.knockVelocityZ, 0),
-      elapsed,
+    const actors = this.solidActors(me.clientId, now);
+    const space = motionSpace(
+      this.room.world.geometry,
+      this.room.world.worldCollision,
+      (x, z, y, fx, fz, h) => this.actorBlocksAt(x, z, y, fx, fz, actors, h),
     );
-    const knockDx = knock.dx;
-    const knockDz = knock.dz;
-    let knockVelocityX = knock.xVelocity;
-    let knockVelocityZ = knock.zVelocity;
-
-    // Client position is never allowed to increase the server movement budget.
-    // It is only used to avoid applying a newly pressed input across time that
-    // was actually spent idle, and to respect shorter predicted movement when
-    // the local collision controller stopped against geometry.
-    const reportedUserDx = desiredX - me.x - knockDx;
-    const reportedUserDz = desiredZ - me.z - knockDz;
-    const reportedUserDistance = Math.hypot(reportedUserDx, reportedUserDz);
-    // A bounded server-time token budget absorbs normal WebSocket arrival jitter
-    // without trusting client timestamps. Unused credit is capped, so long-term
-    // movement speed remains server-authoritative and idle time cannot accumulate
-    // an unlimited burst.
+    const onFloor = this.room.world.worldCollision.worldFootingHeight(me.x, me.z, me.y, me.y, crouched);
+    let body = {
+      x: me.x,
+      y: me.y,
+      z: me.z,
+      vx: me.driveX ?? 0,
+      vz: me.driveZ ?? 0,
+      vy: me.verticalVelocity ?? 0,
+      kx: me.knockVelocityX ?? 0,
+      kz: me.knockVelocityZ ?? 0,
+      grounded: me.serverGrounded !== false && Math.abs(me.y - onFloor) <= 0.28,
+    };
+    const commands = Array.isArray(payload.steps) ? payload.steps : [];
     let moveBudgetSec = clamp(
       finiteNumber(me.moveBudgetSec, MOVE_BUDGET_INITIAL_SEC) + budgetElapsed,
       0,
       MOVE_BUDGET_MAX_SEC,
     );
-    if (inputMagnitude < 0.05 && reportedUserDistance < 0.005)
-      moveBudgetSec = Math.min(moveBudgetSec, MOVE_BUDGET_INITIAL_SEC);
-    // Validate the displacement the client actually simulated, not the final
-    // input sample in this packet. A release/turn packet can legitimately have
-    // movement since the previous packet even though moveX/moveZ now changed or
-    // reached zero. Reconstructing the whole interval from only that final input
-    // was the main source of stop/turn rubber-banding. Speed, arena, world and
-    // actor collision remain server-authoritative.
-    const movementRate = allowedSpeed;
-    const maxUserDistance = movementRate * moveBudgetSec;
-    const userDistance = Math.min(maxUserDistance, reportedUserDistance);
-    if (movementRate > 1e-6) moveBudgetSec = Math.max(0, moveBudgetSec - userDistance / movementRate);
-    const reportedNorm = reportedUserDistance > 1e-6 ? reportedUserDistance : 1;
-    const moveDx = reportedUserDistance > 1e-6 ? (reportedUserDx / reportedNorm) * userDistance : 0;
-    const moveDz = reportedUserDistance > 1e-6 ? (reportedUserDz / reportedNorm) * userDistance : 0;
-    const dx = moveDx + knockDx;
-    const dz = moveDz + knockDz;
-    const speedViolation = reportedUserDistance > maxUserDistance + 0.08;
-    const { worldFootingHeight, recoverBoxOverlap } = this.room.world.worldCollision;
-    const startSupport = worldFootingHeight(me.x, me.z, me.y, me.y, crouched);
-    const currentVerticalVelocity = finiteNumber(me.verticalVelocity, 0);
-    let serverGrounded = me.serverGrounded !== false && Math.abs(me.y - startSupport) <= 0.28;
-    if (!serverGrounded && currentVerticalVelocity <= 0 && Math.abs(me.y - startSupport) <= 0.08)
-      serverGrounded = true;
-    let lastGroundedAt = Math.max(0, finiteNumber(me.lastGroundedAt, serverGrounded ? verticalAt : 0));
-    if (serverGrounded) lastGroundedAt = verticalAt;
-    const solidActors = this.solidActors(me.clientId, now);
-    const horizontal = sweepHorizontalMovement({
-      x: me.x,
-      y: me.y,
-      z: me.z,
-      dx,
-      dz,
-      grounded: serverGrounded,
-      arenaLimit: this.room.world.geometry.ARENA_LIMIT,
-      followDrop: GROUND_FOLLOW_DROP,
-      supportHeight: (x, z, y) => worldFootingHeight(x, z, y, y, crouched),
-      stepUpHeight: (x, z, y, maxStep) =>
-        this.room.world.geometry.worldStepUpHeight(x, z, y, maxStep, PLAYER_RADIUS),
-      maxStepHeight: MAX_STEP_HEIGHT,
-      blockedAt: (x, z, y, fromX, fromZ, fromY) =>
-        this.room.world.worldCollision.worldMoveBlockedAt(
-          x,
-          z,
-          y,
-          fromX,
-          fromZ,
-          playerHeight,
-          PLAYER_RADIUS,
-          fromY,
-        ) || this.actorBlocksAt(x, z, y, fromX, fromZ, solidActors, playerHeight),
-    });
-    let x = horizontal.x,
-      z = horizontal.z,
-      walkY = horizontal.y,
-      followsSupport = horizontal.grounded;
-    const rawRequestedY = finiteNumber(payload.y, me.y);
+    let lastGroundedAt = finiteNumber(me.lastGroundedAt, 0);
+    const count = Math.min(commands.length, MAX_BATCH, Math.floor((moveBudgetSec + 1e-7) / STEP));
+    let speedViolation = count !== commands.length;
+    let ceilingHit = false;
+    function integrate(input, dt) {
+      body = stepCharacter(body, input, settings.movement, space, dt);
+      ceilingHit ||= body.ceiling;
+      if (body.grounded) lastGroundedAt = verticalAt;
+    }
+    for (let i = 0; i < count; i++) {
+      const input = checkedDrive(
+        commands[i],
+        allowedSpeed,
+        sliding || me.sliding,
+        crouched && !payload.crouched,
+      );
+      if (!input) {
+        speedViolation = true;
+        break;
+      }
+      if (Math.hypot(commands[i][0], commands[i][1]) > allowedSpeed + 0.01) speedViolation = true;
+      integrate(input, STEP);
+      moveBudgetSec = Math.max(0, moveBudgetSec - STEP);
+    }
+    // No sampled drive on a paused client. Gravity still runs, without inventing
+    // horizontal input. Do not spend the same time twice on the next batch.
+    if (!commands.length && !body.grounded && (!Array.isArray(payload.steps) || payload.paused)) {
+      let remaining = clamp((verticalAt - previousVerticalAt) / 1000, 0, SERVER_VERTICAL_MAX_CATCHUP_SEC);
+      while (remaining > 1e-7 && !body.grounded) {
+        const dt = Math.min(STEP, remaining);
+        integrate([0, 0, crouched ? CROUCH : 0, 0], dt);
+        remaining -= dt;
+        moveBudgetSec = Math.max(0, moveBudgetSec - dt);
+      }
+    }
+    if (!commands.length && body.grounded) integrate([0, 0, crouched ? CROUCH : 0, 0], 0);
     const incomingJumpSeq = Math.max(0, Math.floor(finiteNumber(payload.jumpSeq, 0)));
     const previousJumpSeq = Math.max(0, Math.floor(finiteNumber(me.lastJumpSeq, 0)));
-    const coyoteEligible =
-      !followsSupport &&
-      currentVerticalVelocity <= 0 &&
-      lastGroundedAt > 0 &&
-      verticalAt - lastGroundedAt <= SERVER_COYOTE_TIME_MS;
-    const jumpRequested =
-      incomingJumpSeq > previousJumpSeq && ((serverGrounded && followsSupport) || coyoteEligible);
-    const gravity = settings.movement.gravity;
-    const jumpSpeed = Math.sqrt(2 * gravity * settings.movement.jumpHeight);
-    let y = walkY;
-    let verticalVelocity = followsSupport ? 0 : currentVerticalVelocity;
-    let ceilingHit = false;
-    if (jumpRequested) {
-      y = walkY;
-      verticalVelocity = jumpSpeed;
+    const eligible =
+      body.grounded ||
+      (body.vy <= 0 && lastGroundedAt > 0 && verticalAt - lastGroundedAt <= SERVER_COYOTE_TIME_MS);
+    // A jump is an edge after the preceding batch, even if that batch landed.
+    if (incomingJumpSeq > previousJumpSeq && eligible && !crouched) {
+      body.vy = Math.sqrt(2 * settings.movement.gravity * settings.movement.jumpHeight);
+      body.grounded = false;
       lastGroundedAt = 0;
-      serverGrounded = false;
-      followsSupport = false;
-    } else if (serverGrounded && followsSupport) {
-      y = walkY;
-      verticalVelocity = 0;
-      serverGrounded = true;
-      lastGroundedAt = verticalAt;
-    } else {
-      serverGrounded = false;
-      let verticalRemaining = clamp(
-        (verticalAt - previousVerticalAt) / 1000,
-        0,
-        SERVER_VERTICAL_MAX_CATCHUP_SEC,
-      );
-      while (verticalRemaining > 1e-6 && !serverGrounded) {
-        const previousY = y,
-          step = Math.min(1 / 60, verticalRemaining),
-          verticalStep = advanceVerticalMotion(y, verticalVelocity, gravity, step),
-          ceiling = this.room.world.geometry.resolveCeilingCollision(y, verticalStep.y, x, z, playerHeight);
-        y = ceiling.y;
-        ceilingHit = ceilingHit || ceiling.hit;
-        verticalVelocity = ceiling.hit && verticalStep.velocity > 0 ? 0 : verticalStep.velocity;
-        verticalRemaining -= step;
-        const support = worldFootingHeight(x, z, y, previousY);
-        if (y <= support + 0.025 && verticalVelocity <= 0) {
-          y = support;
-          verticalVelocity = 0;
-          serverGrounded = true;
-          lastGroundedAt = verticalAt;
-          break;
-        }
-      }
-      // A buffered press sends takeoff on the landing frame. Confirm the
-      // landing through server physics before accepting that new sequence.
-      if (serverGrounded && incomingJumpSeq > previousJumpSeq && payload.grounded === false) {
-        verticalVelocity = jumpSpeed;
-        lastGroundedAt = 0;
-        serverGrounded = false;
-      } else if (!serverGrounded) {
-        const ground = worldFootingHeight(x, z, y),
-          clientGrounded = payload.grounded === true,
-          closeEnoughToLand =
-            clientGrounded &&
-            verticalVelocity <= 0 &&
-            rawRequestedY <= ground + 0.14 &&
-            y - ground <= GROUND_FOLLOW_DROP;
-        if (closeEnoughToLand) {
-          y = ground;
-          verticalVelocity = 0;
-          serverGrounded = true;
-          lastGroundedAt = verticalAt;
-        }
-      }
     }
-    const exit = serverGrounded && recoverBoxOverlap(x, y, z, playerHeight);
-    if (exit && !this.actorBlocksAt(exit.x, exit.z, exit.y, x, z, solidActors, playerHeight)) {
-      x = exit.x;
-      y = exit.y;
-      z = exit.z;
-    }
+    const {
+      x,
+      y,
+      z,
+      grounded: serverGrounded,
+      vy: verticalVelocity,
+      kx: knockVelocityX,
+      kz: knockVelocityZ,
+    } = body;
+    const rawRequestedY = finiteNumber(payload.y, me.y);
     const verticalError = Math.abs(y - rawRequestedY);
     const verticalCorrected = ceilingHit || verticalError > 0.28;
     const horizontalError = Math.hypot(x - desiredX, z - desiredZ);
     // Do not emit a correction merely because an internal sweep touched a wall.
     // If the client independently stopped at the same surface there is nothing
     // to reconcile. Only real position divergence is sent back.
-    const corrected = verticalCorrected || horizontalError > 0.1 || (speedViolation && horizontalError > 0.1);
+    const corrected = verticalCorrected || horizontalError > 0.1;
     const actualTravel = Math.hypot(x - me.x, z - me.z);
     const sampleElapsed = clientElapsed;
     return {
@@ -543,6 +468,8 @@ export class MovementService {
         velocityX: sampleElapsed > 1e-4 ? (x - me.x) / sampleElapsed : 0,
         velocityZ: sampleElapsed > 1e-4 ? (z - me.z) / sampleElapsed : 0,
         moveBudgetSec,
+        driveX: body.vx,
+        driveZ: body.vz,
         serverGrounded,
         lastGroundedAt,
         verticalVelocity,

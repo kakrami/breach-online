@@ -18,6 +18,9 @@ export class MovementCommandsService {
     this.room = room;
   }
   async onState({ socket, payload, me, meta, now, settings }) {
+    if (payload.session && payload.session !== meta.match.sessionId) return;
+    if (!Number.isSafeInteger(payload.seq) || payload.seq <= (me.lastStateSeq || 0)) return;
+    me = { ...me, lastStateSeq: payload.seq };
     if (now < finiteNumber(me.abductedUntil, 0)) {
       sendJson(socket, {
         t: 'correction',
@@ -65,6 +68,8 @@ export class MovementCommandsService {
           sprinting: false,
           sliding: false,
           slideUntil: 0,
+          driveX: 0,
+          driveZ: 0,
           moveSpeed: 0,
           verticalVelocity: 0,
           serverGrounded: true,
@@ -149,21 +154,35 @@ export class MovementCommandsService {
           ladderPhase: me.ladder?.phase || '',
         };
         this.room.replication.broadcast(state, socket);
-        if (next.corrected)
+        const hasMotion = Array.isArray(payload.steps) && !me.traversal && !me.ladder;
+        if (next.corrected || hasMotion)
           sendJson(socket, {
-            t: 'correction',
+            t: next.corrected ? 'correction' : 'motion',
+            session: meta.match.sessionId,
+            motion: hasMotion
+              ? {
+                  vx: me.driveX ?? 0,
+                  vz: me.driveZ ?? 0,
+                  vy: me.verticalVelocity ?? 0,
+                  kx: me.knockVelocityX ?? 0,
+                  kz: me.knockVelocityZ ?? 0,
+                  grounded: me.serverGrounded !== false,
+                }
+              : undefined,
             seq: stateSeq,
             x: me.x,
             y: me.y,
             z: me.z,
-            vertical: next.verticalCorrected,
-            verticalVelocity: finiteNumber(me.verticalVelocity, 0),
-            grounded: me.serverGrounded !== false,
             crouched: !!me.crouched,
-            reason: next.reason || 'position',
-            horizontalError: round3(next.horizontalError || 0),
-            verticalError: round3(next.verticalError || 0),
-            speedViolation: !!next.speedViolation,
+            ...(next.corrected && {
+              vertical: next.verticalCorrected,
+              verticalVelocity: finiteNumber(me.verticalVelocity, 0),
+              grounded: me.serverGrounded !== false,
+              reason: next.reason || 'position',
+              horizontalError: round3(next.horizontalError || 0),
+              verticalError: round3(next.verticalError || 0),
+              speedViolation: !!next.speedViolation,
+            }),
           });
       }
     }
@@ -266,6 +285,8 @@ export class MovementCommandsService {
         sprinting: false,
         sliding: false,
         slideUntil: 0,
+        driveX: 0,
+        driveZ: 0,
         moveSpeed: 0,
         movementClockAt: now,
         moveBudgetSec: LADDER_BUDGET_INITIAL_SEC,
@@ -339,6 +360,8 @@ export class MovementCommandsService {
         serverGrounded: true,
         lastGroundedAt: now,
         lastVerticalAt: now,
+        driveX: 0,
+        driveZ: 0,
         moveSpeed: 0,
         movementClockAt: now,
         moveBudgetSec: MOVE_BUDGET_INITIAL_SEC,
@@ -515,6 +538,8 @@ export class MovementCommandsService {
       serverGrounded: false,
       ads: false,
       adsAmount: 0,
+      driveX: 0,
+      driveZ: 0,
       moveSpeed: 0,
       combatAction: 'ready',
       combatActionKind: '',

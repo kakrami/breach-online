@@ -95,7 +95,7 @@ export class MessagesService {
         traversal: null,
         ladder: null,
         verticalVelocity: 0,
-        moveSpeed: 0,
+        driveX:0,driveZ:0,moveSpeed: 0,
       };
     socket.serializeAttachment(me);
     if (payload.t === 'name') {
