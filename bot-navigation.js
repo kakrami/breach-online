@@ -1,37 +1,50 @@
 import { actorDimensions } from './actor-rules.js';
 import { ladderBottomExitPoint, ladderTopExitPoint } from './movement-model.js';
-// Ground routes use the compiled world collision and support queries used by actors.
-// No separate obstacle approximation or invisible navigation walls.
-export function createBotNavigator(world) {
+import { navigationData } from './navigation-data.js';
+
+// Keep x-major neighbor order. A* uses it to break ties between equal paths.
+export const directions = [
+  [-1, -1],
+  [-1, 0],
+  [-1, 1],
+  [0, -1],
+  [0, 1],
+  [1, -1],
+  [1, 0],
+  [1, 1],
+];
+export function createNavigationGrid(world, encoded = navigationData[world.id]) {
   const g = world.geometry,
     c = world.worldCollision,
     step = 1.5,
     radius = g.PLAYER_RADIUS || 0.34,
     height = g.PLAYER_HEIGHT || 1.8,
-    nodes = new Map(),
-    edges = new Map(),
-    ladderConnections = new Map(),
-    dropConnections = new Map(),
-    routeMemo = new Map();
-  let routeMemoPoints = 0;
-  const routeStats = { hits: 0, misses: 0 };
-  const key = (x, z) => x + ',' + z;
+    extent = Math.ceil((g.ARENA_LIMIT - 1) / step) - 1,
+    width = 2 * extent + 1,
+    cells = width * width,
+    nodes = new Array(cells),
+    edges = new Array(cells);
+  // One byte of directed edges per cell, then two bits per cell for support.
+  // Uploaded maps compute the same cells on demand from their own geometry.
+  const data = encoded ? atob(encoded) : null;
+  if (data && data.length !== cells + Math.ceil(cells / 4))
+    throw Error('Invalid navigation grid for ' + world.id);
   function node(ix, iz) {
-    const k = key(ix, iz);
-    if (nodes.has(k)) return nodes.get(k);
+    if (Math.abs(ix) > extent || Math.abs(iz) > extent) return null;
+    const k = (ix + extent) * width + iz + extent;
+    if (nodes[k] !== undefined) return nodes[k];
+    // 0 = blocked, 1 = terrain, 2 = support above terrain. Calculate the
+    // exact height from the same world without quantizing any coordinates.
+    const support = data ? (data.charCodeAt(cells + (k >> 2)) >> (2 * (k & 3))) & 3 : 2;
+    if (!support) return null;
     const x = ix * step,
       z = iz * step,
       ground = g.terrainHeight(x, z),
-      y = g.worldSupportHeight(x, z, ground + 0.5, false, radius);
-    const n =
-      Math.abs(x) < g.ARENA_LIMIT - 1 &&
-      Math.abs(z) < g.ARENA_LIMIT - 1 &&
-      y - ground < 0.65 &&
-      !c.worldBlockedAt(x, z, y, height, radius)
-        ? { x, y, z, ix, iz, key: k }
-        : null;
-    nodes.set(k, n);
-    return n;
+      y = support === 1 ? ground : g.worldSupportHeight(x, z, ground + 0.5, false, radius);
+    const valid = data !== null || (y - ground < 0.65 && !c.worldBlockedAt(x, z, y, height, radius));
+    return (nodes[k] = valid
+      ? { x, y, z, ix, iz, key: k, search: 0, closed: 0, cost: Infinity, via: null }
+      : null);
   }
   function clear(a, b) {
     const d = Math.hypot(b.x - a.x, b.z - a.z),
@@ -51,17 +64,33 @@ export function createBotNavigator(world) {
     return Math.abs(py - b.y) < 0.8;
   }
   function neighbors(n) {
-    if (edges.has(n.key)) return edges.get(n.key);
-    const out = [];
-    for (let x = -1; x <= 1; x++)
-      for (let z = -1; z <= 1; z++) {
-        if (!x && !z) continue;
-        const b = node(n.ix + x, n.iz + z);
-        if (b && clear(n, b)) out.push(b);
-      }
-    edges.set(n.key, out);
-    return out;
+    if (edges[n.key]) return edges[n.key];
+    const out = [],
+      mask = data ? data.charCodeAt(n.key) : 255;
+    for (let i = 0; i < directions.length; i++) {
+      if (!(mask & (1 << i))) continue;
+      const b = node(n.ix + directions[i][0], n.iz + directions[i][1]);
+      if (b && (data || clear(n, b))) out.push(b);
+    }
+    return (edges[n.key] = out);
   }
+  return { node, neighbors, clear, step, radius, height, extent, width, cells };
+}
+
+export function createBotNavigator(world) {
+  const g = world.geometry,
+    c = world.worldCollision;
+  const { node, neighbors, clear, step, radius, height, cells, extent, width } = createNavigationGrid(world);
+  const nearBody = new Uint8Array(cells);
+  const ladderConnections = new Map(),
+    dropConnections = new Map(),
+    routeMemo = new Map();
+  // Route calls are synchronous. A search number invalidates the previous
+  // costs and parents without allocating a Map and Set for every bot.
+  let search = 0;
+  const diagonal = Math.hypot(step, step);
+  let routeMemoPoints = 0;
+  const routeStats = { hits: 0, misses: 0 };
   function closest(p, allowed = () => true, segment = () => true) {
     const ix = Math.round(p.x / step),
       iz = Math.round(p.z / step),
@@ -84,6 +113,18 @@ export function createBotNavigator(world) {
         const body = actorDimensions(p, { height, radius, crouchHeight: g.CROUCH_HEIGHT || 1.15 });
         return { x: p.x, y: p.y, z: p.z, top: p.y + body.height - 0.08, reach: radius + body.radius + 0.08 };
       });
+    // For a one-cell edge, only a body within one step plus its reach
+    // of the start can overlap the segment. Keep the original narrow tests
+    // for those cells and for both off-grid endpoints.
+    nearBody.fill(0);
+    for (const p of bodies) {
+      const padding = p.reach + step;
+      const x0 = Math.max(0, extent + Math.floor((p.x - padding) / step)),
+        x1 = Math.min(width - 1, extent + Math.ceil((p.x + padding) / step)),
+        z0 = Math.max(0, extent + Math.floor((p.z - padding) / step)),
+        z1 = Math.min(width - 1, extent + Math.ceil((p.z + padding) / step));
+      if (z0 <= z1) for (let x = x0; x <= x1; x++) nearBody.fill(1, x * width + z0, x * width + z1 + 1);
+    }
     const intersects = (p, x, y, z) =>
       y + height - 0.08 > p.y && y < p.top && Math.hypot(x - p.x, z - p.z) < p.reach;
     const allowed = (n) => {
@@ -151,14 +192,15 @@ export function createBotNavigator(world) {
       }
       return finish(path);
     };
+    const id = ++search;
+    start.cost = 0;
+    start.search = id;
+    start.via = null;
     const open = [],
-      dist = new Map([[start.key, 0]]),
-      parent = new Map(),
-      closed = new Set(),
       heur = (n) => Math.hypot(n.x - end.x, n.z - end.z);
     const push = (n, f) => {
       let i = open.length;
-      open.push({ n, f });
+      open.push(null);
       while (i) {
         const p = (i - 1) >> 1;
         if (open[p].f <= f) break;
@@ -184,28 +226,31 @@ export function createBotNavigator(world) {
       return first.n;
     };
     push(start, heur(start));
-    let found = null;
-    while (open.length && closed.size < 9000) {
+    let found = null,
+      expanded = 0;
+    while (open.length && expanded < 9000) {
       const n = pop();
-      if (closed.has(n.key)) continue;
-      closed.add(n.key);
+      if (n.closed === id) continue;
+      n.closed = id;
+      expanded++;
       if (n.key === end.key) {
         found = n;
         break;
       }
       for (const b of neighbors(n)) {
-        const d = dist.get(n.key) + Math.hypot(b.x - n.x, b.z - n.z);
-        if (d < (dist.get(b.key) ?? Infinity) && allowed(b) && segment(n, b)) {
-          dist.set(b.key, d);
-          parent.set(b.key, n);
+        const d = n.cost + (b.ix !== n.ix && b.iz !== n.iz ? diagonal : step);
+        if ((b.search !== id || d < b.cost) && (!nearBody[n.key] || (allowed(b) && segment(n, b)))) {
+          b.search = id;
+          b.cost = d;
+          b.via = n;
           push(b, d + heur(b) * 1.05);
         }
       }
     }
     if (!found) return remember([]);
     const path = [];
-    for (let n = found; n; n = parent.get(n.key)) path.unshift({ x: n.x, y: n.y, z: n.z });
-    return remember(path);
+    for (let n = found; n; n = n.via) path.push({ x: n.x, y: n.y, z: n.z });
+    return remember(path.reverse());
   }
   // A directed drop is physical movement, not a teleport. Scan supported roof
   // approaches and validate the entire falling capsule plus the landing route.
