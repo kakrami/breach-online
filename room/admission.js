@@ -539,6 +539,7 @@ export class AdmissionService {
     this.room.botBaseline = null;
     server.serializeAttachment(attachment);
     this.room.ctx.acceptWebSocket(server);
+    this.room.persistence.pendingScores.delete(clientId);
     await this.room.ctx.storage.delete('emptySince');
     await this.room.ctx.storage.delete(`reconnect:${clientId}`);
     await this.room.scheduleRoomAlarm(meta.expiresAt);

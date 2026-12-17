@@ -124,18 +124,9 @@ export class RoundsService {
     });
     return true;
   }
-  individualLeaders() {
-    const rows = [];
-    for (const socket of this.room.ctx.getWebSockets()) {
-      const p = socket.deserializeAttachment() || {};
-      if (p.clientId && !p.replaced) rows.push(this.room.damage.findCombatant(p.clientId));
-    }
-    for (const bot of this.room.bots) rows.push(this.room.damage.findCombatant(bot.id));
-    rows.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || a.name.localeCompare(b.name));
-    return rows;
-  }
   prepareRound(meta, now = Date.now()) {
     this.room.moon.clearMoonSupply(meta);
+    this.room.persistence.pendingScores.clear();
     this.room.lastSimAt = now;
     this.room.simAccumulatorMs = 0;
     const old = meta.match,
@@ -430,7 +421,7 @@ export class RoundsService {
           match.blueScore === match.redScore ? 'draw' : match.blueScore > match.redScore ? 'blue' : 'red';
         this.finishMatch(meta, winner, 'time', now);
       } else {
-        const leaders = this.individualLeaders(),
+        const leaders = this.room.persistence.resultPlayers(match, now).sort((a, b) => b.kills - a.kills),
           top = leaders[0],
           second = leaders[1];
         if (!top || (second && top.kills === second.kills)) this.finishMatch(meta, 'draw', 'time', now);

@@ -1,5 +1,5 @@
 import { createLastResult, restoreLastResult } from '../last-result.js';
-import { MAX_PLAYERS, MAX_MATCH_BOTS, normalizeMapId } from '../game-config.js';
+import { gameModeSpec, MAX_PLAYERS, MAX_MATCH_BOTS, normalizeMapId } from '../game-config.js';
 import {
   sanitizeUploadedMapDefinition,
   customMapSerializedSize,
@@ -10,6 +10,7 @@ import { CUSTOM_MAP_STORAGE_CHUNK_CHARS, LAST_RESULT_RETRY_MS } from '../core/li
 export class PersistenceService {
   constructor(room) {
     this.room = room;
+    this.pendingScores = new Map();
     this.lastResultLoadPromise = null;
   }
   async loadStoredCustomMap(meta) {
@@ -24,7 +25,8 @@ export class PersistenceService {
     }
     try {
       const def = sanitizeUploadedMapDefinition(JSON.parse(json));
-      if (meta?.customMap?.fingerprint && customMapFingerprint(def) !== meta.customMap.fingerprint) return null;
+      if (meta?.customMap?.fingerprint && customMapFingerprint(def) !== meta.customMap.fingerprint)
+        return null;
       this.room.customMapDefinition = def;
       return def;
     } catch {
@@ -113,22 +115,49 @@ export class PersistenceService {
     if (this.room.pendingLastResult && now >= this.room.lastResultRetryAt) return this.queueLastResultWrite();
     return null;
   }
+  // A brief loss of transport must not remove an earned score. Retain only
+  // scoreboard fields and use the same expiry as the reconnect snapshot.
+  rememberScore({ attachment, expiresAt }) {
+    const { clientId, matchSessionId, name, team, kills, deaths } = attachment || {};
+    if (!clientId || !matchSessionId) return;
+    this.pendingScores.set(clientId, {
+      session: matchSessionId,
+      expiresAt,
+      row: { id: clientId, name, team, kills: kills || 0, deaths: deaths || 0, bot: false },
+    });
+  }
+  async restorePendingScores(sessionId) {
+    const saved = await this.room.ctx.storage.list?.({ prefix: 'reconnect:' });
+    for (const value of saved?.values() || []) {
+      if (value.attachment?.matchSessionId === sessionId) this.rememberScore(value);
+    }
+  }
+  resultPlayers(match, now) {
+    const players = this.room
+      .liveSockets()
+      .slice(0, MAX_PLAYERS)
+      .map((socket) => {
+        const p = socket.deserializeAttachment();
+        return { ...p, id: p.clientId, bot: false };
+      });
+    for (const bot of (this.room.bots || []).slice(0, MAX_MATCH_BOTS)) players.push({ ...bot, bot: true });
+    if (['team', 'player'].includes(gameModeSpec(match.mode).scoreType)) {
+      const at = match.endsAt ? Math.min(now, match.endsAt) : now;
+      for (const [id, score] of this.pendingScores) {
+        if (score.session === match.sessionId && score.expiresAt > at && !players.some((p) => p.id === id))
+          players.push(score.row);
+      }
+      if (players.length > MAX_PLAYERS + MAX_MATCH_BOTS)
+        players.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+    }
+    return players;
+  }
   captureLastResult(meta, now = Date.now(), { practice = false } = {}) {
     const sessionId = String(meta?.match?.sessionId || '');
     if (!sessionId || !this.room.metaCache || this.room.metaCache.match?.sessionId !== sessionId) return null;
     const previous = this.room.lastResultCache;
     if (previous && (previous.sessionId === sessionId || previous.endedAt > now)) return previous;
-    const players = [];
-    for (const socket of this.room.liveSockets().slice(0, MAX_PLAYERS))
-      players.push({
-        ...socket.deserializeAttachment(),
-        bot: false,
-      });
-    for (const bot of (this.room.bots || []).slice(0, MAX_MATCH_BOTS))
-      players.push({
-        ...bot,
-        bot: true,
-      });
+    const players = this.resultPlayers(meta.match, now);
     const summary = createLastResult(
       {
         ...meta,

@@ -116,6 +116,11 @@ export class GameRoom {
         mode: normalizeGameMode(meta.mode),
       };
       meta.match = normalizeMatchState(meta.match, Date.now(), legacyRules);
+      if (
+        meta.match.status === MATCH_STATUS.ACTIVE &&
+        ['team', 'player'].includes(gameModeSpec(meta.match.mode).scoreType)
+      )
+        await this.persistence.restorePendingScores(meta.match.sessionId);
       delete meta.mode;
       delete meta.custom;
       this.metaCache = meta;
@@ -139,6 +144,15 @@ export class GameRoom {
         bots: this.bots || [],
         infectionSnapshot: this.infectionDirector.snapshot(),
       });
+    } else if (
+      this.matchDirty &&
+      this.bots?.length &&
+      ['team', 'player'].includes(gameModeSpec(matchMode(meta.match)).scoreType)
+    ) {
+      // Commit scores with the actors that earned them. A periodic pose save
+      // could otherwise rewind the leaderboard when a room wakes up.
+      await this.ctx.storage.put({ meta, bots: this.bots });
+      this.lastPersistAt = Date.now();
     } else await this.ctx.storage.put('meta', meta);
   }
   liveSockets(exceptSocket = null) {
@@ -243,7 +257,9 @@ export class GameRoom {
     const attachment = socket.deserializeAttachment() || {};
     if (attachment.replaced || !attachment.clientId) return;
     const hasReplacement = () =>
-      this.liveSockets(socket).some((other) => other.deserializeAttachment()?.clientId === attachment.clientId);
+      this.liveSockets(socket).some(
+        (other) => other.deserializeAttachment()?.clientId === attachment.clientId,
+      );
     if (hasReplacement()) return;
     // An error callback can run while the old socket still appears in the room.
     if (source === 'error') {
@@ -254,11 +270,9 @@ export class GameRoom {
         });
       } catch {}
     }
-    await this.ctx.storage.put(`reconnect:${attachment.clientId}`, {
-      attachment,
-      source,
-      expiresAt: Date.now() + RECONNECT_GRACE_MS,
-    });
+    const saved = { attachment, source, expiresAt: Date.now() + RECONNECT_GRACE_MS };
+    this.persistence.rememberScore(saved);
+    await this.ctx.storage.put(`reconnect:${attachment.clientId}`, saved);
     const meta = await this.getMeta();
     if (hasReplacement()) return;
     this.replication.broadcast(
@@ -297,7 +311,11 @@ export class GameRoom {
       await this.putMeta(meta);
     }
     await this.scheduleRoomAlarm(expiresAt);
-    await this.presence.updateDirectory(live.length, meta, attachment.replaced ? '' : attachment.clientId || '');
+    await this.presence.updateDirectory(
+      live.length,
+      meta,
+      attachment.replaced ? '' : attachment.clientId || '',
+    );
     if (!attachment.replaced && attachment.godMode) this.rounds.broadcastMatch(meta, now);
   }
   async webSocketError(socket) {
