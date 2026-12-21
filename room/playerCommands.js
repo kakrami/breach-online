@@ -1,6 +1,7 @@
 import { PLAYER_HEIGHT } from '../world-geometry.js';
 import {
   REPLAY_SKIP_RESPAWN_MS,
+  nextFireDeadline,
   KILLSTREAK_SELECTION_COUNT,
   normalizeKillstreak,
   normalizeKillstreakSelection,
@@ -262,9 +263,10 @@ export class PlayerCommandsService {
     return;
   }
   async onFire({ socket, payload, me, meta, now, settings }) {
+    const shotSeq = Number.isSafeInteger(payload.shotSeq) && payload.shotSeq > 0 ? payload.shotSeq : undefined;
+    const ack = (result) => sendLoadout(socket, me, { action: 'fire', shotSeq, ...result });
     if (!matchAllowsCombat(meta.match)) {
-      sendLoadout(socket, me, {
-        action: 'fire',
+      ack({
         accepted: false,
         reason: 'match_inactive',
       });
@@ -272,8 +274,7 @@ export class PlayerCommandsService {
     }
     const requestedWeapon = safeWeapon(payload.weapon || me.weapon);
     if (requestedWeapon !== me.weapon) {
-      sendLoadout(socket, me, {
-        action: 'fire',
+      ack({
         accepted: false,
         reason: 'weapon_mismatch',
       });
@@ -286,24 +287,21 @@ export class PlayerCommandsService {
       unlimited = !!me.godMode,
       hand = weapon === 'akimbo1887' ? (payload.hand === 'left' ? 'left' : 'right') : '';
     if (me.hp <= 0 || now < me.wastedUntil) {
-      sendLoadout(socket, me, {
-        action: 'fire',
+      ack({
         accepted: false,
         reason: 'dead',
       });
       return;
     }
     if (me.traversal || me.ladder) {
-      sendLoadout(socket, me, {
-        action: 'fire',
+      ack({
         accepted: false,
         reason: 'traversing',
       });
       return;
     }
     if (me.combatAction !== 'ready' || now < finiteNumber(me.combatReadyAt, 0)) {
-      sendLoadout(socket, me, {
-        action: 'fire',
+      ack({
         accepted: false,
         reason: 'equipment',
         retryAfterMs: Math.max(0, Math.ceil(finiteNumber(me.combatReadyAt, 0) - now)),
@@ -312,8 +310,7 @@ export class PlayerCommandsService {
     }
     const interruptShotgunReload = !unlimited && !!me.reloadAt && weapon === 'shotgun' && me.ammo.shotgun > 0;
     if (!unlimited && me.reloadAt && !interruptShotgunReload) {
-      sendLoadout(socket, me, {
-        action: 'fire',
+      ack({
         accepted: false,
         reason: 'reloading',
       });
@@ -334,7 +331,12 @@ export class PlayerCommandsService {
     }
     const switchReadyAt = finiteNumber(me.weaponReadyAt, 0),
       fireKey = weapon === 'akimbo1887' ? (hand === 'left' ? 'akimbo1887Left' : 'akimbo1887Right') : weapon,
-      shotReadyAt = finiteNumber(me.fireReadyAt[fireKey], 0),
+      due = finiteNumber(me.fireReadyAt[fireKey], 0),
+      repeating = resolvedSpec.automatic && payload.repeating === true,
+      // Arrival jitter can compress two adjacent packets. Any early time is
+      // charged to the next round. Only server time sets the firing budget.
+      jitter = repeating ? Math.min(16, spec.cooldownMs * 0.2) : 0,
+      shotReadyAt = due - jitter,
       sprintReadyAt = finiteNumber(me.sprintFireReadyAt, 0),
       readyAt = Math.max(switchReadyAt, shotReadyAt, sprintReadyAt);
     if (now < readyAt) {
@@ -345,8 +347,7 @@ export class PlayerCommandsService {
             : switchReadyAt >= shotReadyAt
               ? 'weapon_switch'
               : 'cooldown';
-      sendLoadout(socket, me, {
-        action: 'fire',
+      ack({
         accepted: false,
         reason,
         retryAfterMs,
@@ -357,8 +358,7 @@ export class PlayerCommandsService {
       me.reloadAt = now + spec.reloadMs;
       me.reloadWeapon = weapon;
       socket.serializeAttachment(me);
-      sendLoadout(socket, me, {
-        action: 'fire',
+      ack({
         accepted: false,
         reason: 'empty',
       });
@@ -396,7 +396,7 @@ export class PlayerCommandsService {
       adsAmount = me.ads ? clamp(finiteNumber(payload.adsAmount, 1), 0, 1) : 0,
       airborne = me.serverGrounded === false;
     me.spawnProtectedUntil = 0;
-    me.fireReadyAt[fireKey] = now + spec.cooldownMs;
+    me.fireReadyAt[fireKey] = nextFireDeadline(now, due, spec.cooldownMs, repeating);
     if (!unlimited) me.ammo[weapon] -= 1;
     storeFireHeat(me, weapon, now, preShotHeat);
     const autoReloadStarted = !unlimited && me.ammo[weapon] === 0;
@@ -467,8 +467,7 @@ export class PlayerCommandsService {
       );
       socket.serializeAttachment(me);
     }
-    sendLoadout(socket, me, {
-      action: 'fire',
+    ack({
       accepted: true,
       unlimited,
     });

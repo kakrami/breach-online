@@ -1,5 +1,5 @@
-export const APP_VERSION = '4.9.1';
-export const BUILD_ID = '20261218T180834Z';
+export const APP_VERSION = '4.10.0';
+export const BUILD_ID = '20261221T024016Z';
 export const PROTOCOL_VERSION = 116;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -530,6 +530,14 @@ export function resolveWeaponAccuracy(weapon, attachments = {}) {
     applyNumericMods(out, attachmentAccuracyModsForWeapon(ATTACHMENTS[id], safe));
   return out;
 }
+// Preserve the next beat of a held burst across frame boundaries. Carry at
+// most one 30 Hz frame. Missed rounds never build up during a stall.
+export function nextFireDeadline(now, due, interval, repeating) {
+  const slip = now - due;
+  if (!repeating || !due || slip >= interval) return now + interval;
+  return Math.max(due, now - Math.min(34, interval * 0.45)) + interval;
+}
+
 export function resolveWeaponRules(settings, weapon, attachments = {}) {
   const safe = Object.prototype.hasOwnProperty.call(WEAPON_SPECS, weapon) ? weapon : 'pistol',
     base = WEAPON_SPECS[safe],
