@@ -20,6 +20,18 @@ export const BUILDING_ASSETS = Object.freeze({
   tower: { label: 'Tower', w: 15, d: 15, levels: 6, floorH: 3.1, style: 'tower', balcony: 3, tall: true },
 });
 export const PROP_ASSETS = Object.freeze({
+  framedShutter: { label: 'Framed shutter', w: 1.4, d: .38, h: 1.8 },
+  bazaarDoor: { label: 'Recessed bazaar door', w: 1.8, d: .45, h: 2.9 },
+  sandstonePillar: { label: 'Sandstone pillar', w: .8, d: .8, h: 3.5 },
+  ceilingSlab: { label: 'Ceiling slab', w: 8, d: 6, h: .65 },
+  wallLantern: { label: 'Wall lantern', w: .37, d: .37, h: .62 },
+  ochreWall: { label: 'Ochre masonry', w: 8, d: 1, h: 4 },
+  fabricCanopy: { label: 'Cloth canopy', w: 3, d: 2, h: .3 },
+  stoneArch: { label: 'Stone arch', w: 6, d: 1.4, h: 4.4 },
+  stoneTrim: { label: 'Stone trim / lintel', w: 1.6, d: .35, h: .22 },
+  woodShutter: { label: 'Wood shutter', w: 1.4, d: .35, h: 1.4 },
+  plasterWall: { label: 'Plaster wall / slab', w: 8, d: 1, h: 3.5 },
+  blueGate: { label: 'Blue gate leaf', w: 1.8, d: 0.24, h: 3.33 },
   barricade: { label: 'Field Barricade', w: 3.2, d: 0.48, h: 1.25 },
   ruins: { label: 'Ruins', w: 8, d: 7, h: 3.1 },
   doorway: { label: 'Doorway', w: 4, d: 0.5, h: 3.1 },
@@ -121,6 +133,8 @@ export function assetResizeMode(o = {}) {
     .toLowerCase();
   return [
     'crate',
+    'plasterwall',
+    'bluegate',
     'barrier',
     'lowwall',
     'pillar',
@@ -136,6 +150,7 @@ export function assetResizeMode(o = {}) {
 
 // Shared library presets; editor and runtime resolve the same asset definitions.
 export const OBJECT_LIBRARY = Object.freeze([
+  ...['plasterWall', 'blueGate', 'stoneTrim', 'woodShutter', 'stoneArch', 'ochreWall', 'fabricCanopy', 'wallLantern', 'ceilingSlab', 'framedShutter', 'bazaarDoor', 'sandstonePillar'].map(kind => ({key:kind, group:'Pieces', type:'prop', kind, ...PROP_ASSETS[kind]})),
   {
     key: 'draw-building',
     label: 'Draw Building',

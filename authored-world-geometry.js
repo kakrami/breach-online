@@ -667,6 +667,41 @@ export function createAuthoredWorldGeometry(def = {}) {
       addBox('ruinBack', 0, -o.d / 2 + 0.25, o.w, 0.5, base, base + o.h);
       addBox('ruinSide', -o.w / 2 + 0.25, 0, 0.5, o.d, base, base + o.h * 0.65);
       addBox('ruinFragment', o.w / 2 - 0.25, o.d * 0.2, 0.5, o.d * 0.4, base, base + o.h * 0.4);
+    } else if (kind === 'blueGate') {
+      const groundMin = Math.abs(o.yOffset)<.05
+        ? canonicalSupportProfile({x:o.x,z:o.z,w:o.w,d:o.d,rot:o.rot},terrainHeight).min
+        : base;
+      const low = Math.min(groundMin,base)-.02;
+      addBox('blueGate',0,0,o.w,o.d,low,base+o.h,{supportTop:false});
+    } else if (kind === 'framedShutter' || kind === 'bazaarDoor') {
+      const door = kind === 'bazaarDoor', frameH = Math.min(.18, o.h*.12), frameW = Math.min(.14,length*.11),
+        [outerW,outerD] = boxDims(length,width);
+      addBox('stoneTrim',0,0,outerW,outerD,base,base+frameH);
+      addBox('stoneTrim',0,0,outerW,outerD,base+o.h-frameH,base+o.h);
+      for (const side of [-1,1]) {
+        const [px,pz]=axis(side*(length-frameW)/2);
+        addBox('stoneTrim',px,pz,...boxDims(frameW,width),base+frameH,base+o.h-frameH);
+      }
+      addBox(door?'blueGate':'woodShutter',0,0,...boxDims(length-frameW*2,width*.68),base+frameH,base+o.h-frameH);
+    } else if (kind === 'sandstonePillar') {
+      const band = Math.min(.24,o.h*.10);
+      addBox('stoneTrim',0,0,o.w,o.d,base,base+band);
+      addBox('ochreWall',0,0,o.w*.74,o.d*.74,base+band,base+o.h-band);
+      addBox('stoneTrim',0,0,o.w,o.d,base+o.h-band,base+o.h);
+    } else if (kind === 'stoneArch') {
+      const opening = length * .72, pier = (length - opening) / 2;
+      const spring = o.h * .66, rise = o.h * .22;
+      for (const sign of [-1, 1]) {
+        const [px,pz] = axis(sign * (opening + pier) / 2);
+        addBox('stoneTrim',px,pz,...boxDims(pier,width),base,base+o.h);
+      }
+      const slices = 19;
+      for (let i = 0; i < slices; i++) {
+        const t = (i+.5)/slices*2-1, [px,pz] = axis(t*opening/2);
+        const lower = spring + rise*Math.sqrt(Math.max(0,1-t*t));
+        addBox('stoneTrim',px,pz,...boxDims(opening/slices+.012,width),
+          base+lower,base+o.h);
+      }
     } else if (kind === 'doorway' || kind === 'windowWall') {
       const openingW = Math.min(2, o.w * 0.5),
         openingH = Math.min(2.4, o.h * 0.8),
@@ -686,7 +721,7 @@ export function createAuthoredWorldGeometry(def = {}) {
         });
     } else if (kind === 'barrier') addBox('barrier', 0, 0, o.w, o.d, base, base + o.h, { supportTop: false });
     else if (kind === 'boundary') addBox('boundary', 0, 0, o.w, o.d, base, base + o.h, { supportTop: false });
-    else addBox(kind, 0, 0, o.w, o.d, base, base + o.h, { supportTop: true });
+    else addBox(kind === 'ceilingSlab' ? 'plasterWall' : kind, 0, 0, o.w, o.d, base, base + o.h, { supportTop: true });
     return { parts };
   }
   const STATIC_GEOMETRY = STATIC_BOXES.map(makeStaticGeometry);

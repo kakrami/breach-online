@@ -1,5 +1,5 @@
-export const APP_VERSION = '4.14.0';
-export const BUILD_ID = '20261221T234938Z';
+export const APP_VERSION = '4.14.12';
+export const BUILD_ID = '20261222T051500Z';
 export const PROTOCOL_VERSION = 116;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
