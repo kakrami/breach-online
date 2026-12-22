@@ -69,7 +69,7 @@ export function motionSpace(geometry, collision, actorBlocks) {
         dz,
         grounded: p.grounded,
         arenaLimit: geometry.ARENA_LIMIT,
-        followDrop: GROUND_FOLLOW_DROP,
+        followDrop: geometry.AUTHORED_HEIGHTFIELD?.size > 129 ? geometry.MAX_STEP_HEIGHT : GROUND_FOLLOW_DROP,
         maxStepHeight: geometry.MAX_STEP_HEIGHT,
         supportHeight: (x, z, y) => collision.worldFootingHeight(x, z, y, y, crouched),
         stepUpHeight: (x, z, y, step) => geometry.worldStepUpHeight(x, z, y, step, radius),

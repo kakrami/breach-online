@@ -1,5 +1,5 @@
 import { actorDimensions } from './actor-rules.js';
-import { ladderBottomExitPoint, ladderTopExitPoint } from './movement-model.js';
+import { ladderBottomExitPoint, ladderTopExitPoint, sweepHorizontalMovement } from './movement-model.js';
 import { navigationData } from './navigation-data.js';
 
 // Keep x-major neighbor order. A* uses it to break ties between equal paths.
@@ -13,29 +13,71 @@ export const directions = [
   [1, 0],
   [1, 1],
 ];
+export const detailedDirections = [...directions, ...directions.map(([x,z])=>[x*2,z*2]), ...directions.map(([x,z])=>[x*3,z*3])];
+const decodedDetailedGrid = new WeakMap();
+function decodeDetailedGrid(encoded){
+  if (!encoded || encoded.version!==1)return null;
+  let baked=decodedDetailedGrid.get(encoded);
+  if(baked)return baked;
+  const unpack=(value)=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
+  baked={
+    offsets:new Uint32Array(unpack(encoded.offsets).buffer),
+    heights:new Float32Array(unpack(encoded.heights).buffer),
+    edgeOffsets:new Uint32Array(unpack(encoded.edgeOffsets).buffer),
+    neighbors:new Uint32Array(unpack(encoded.neighbors).buffer),
+  };
+  decodedDetailedGrid.set(encoded,baked);
+  return baked;
+}
 export function createNavigationGrid(world, encoded = navigationData[world.id]) {
   const g = world.geometry,
     c = world.worldCollision,
-    step = 1.5,
+    detailed = g.AUTHORED_HEIGHTFIELD?.size > 129,
+    moves = detailed ? detailedDirections : directions,
+    bytesPerCell = detailed ? 3 : 1,
+    step = detailed ? 0.75 : 1.5,
     radius = g.PLAYER_RADIUS || 0.34,
     height = g.PLAYER_HEIGHT || 1.8,
     extent = Math.ceil((g.ARENA_LIMIT - 1) / step) - 1,
     width = 2 * extent + 1,
     cells = width * width,
     nodes = new Array(cells),
-    edges = new Array(cells);
+    layerNodes = detailed ? new Array(cells) : null,
+    edges = detailed ? new Map() : new Array(cells);
   // One byte of directed edges per cell, then two bits per cell for support.
   // Uploaded maps compute the same cells on demand from their own geometry.
-  const data = encoded ? atob(encoded) : null;
-  if (data && data.length !== cells + Math.ceil(cells / 4))
+  const data = !detailed && encoded ? atob(encoded) : null;
+  const baked = detailed ? decodeDetailedGrid(encoded) : null;
+  if (baked && (baked.offsets.length!==cells+1 || baked.edgeOffsets.length!==baked.heights.length+1))
+    throw Error('Invalid detailed navigation grid for '+world.id);
+  function nodeByIndex(i) {
+    let a=0,b=cells;
+    while(a+1<b){const m=(a+b)>>1; if(baked.offsets[m]<=i)a=m;else b=m;}
+    const ix=Math.floor(a/width)-extent,iz=a%width-extent;
+    return nodesAt(ix,iz)[i-baked.offsets[a]];
+  }
+  if (data && data.length !== cells * bytesPerCell + Math.ceil(cells / 4))
     throw Error('Invalid navigation grid for ' + world.id);
+  function nodesAt(ix, iz) {
+    if (Math.abs(ix)>extent || Math.abs(iz)>extent) return [];
+    if (!detailed) {const n=node(ix,iz);return n?[n]:[];}
+    const k=(ix+extent)*width+iz+extent;
+    if (layerNodes[k]) return layerNodes[k];
+    const x=ix*step,z=iz*step;
+    const heights=baked ? Array.from(baked.heights.subarray(baked.offsets[k],baked.offsets[k+1])) :
+      g.worldSurfaceHeights(x,z,radius).filter(y=>!c.worldBlockedAt(x,z,y,height,radius));
+    const out=heights.map((y,index)=>({x,y,z,ix,iz,cell:k,key:k*4096+index,
+      bakedIndex:baked ? baked.offsets[k]+index : -1,search:0,closed:0,cost:Infinity,via:null}));
+    return layerNodes[k]=out;
+  }
   function node(ix, iz) {
+    if (detailed) return nodesAt(ix,iz)[0] || null;
     if (Math.abs(ix) > extent || Math.abs(iz) > extent) return null;
     const k = (ix + extent) * width + iz + extent;
     if (nodes[k] !== undefined) return nodes[k];
     // 0 = blocked, 1 = terrain, 2 = support above terrain. Calculate the
     // exact height from the same world without quantizing any coordinates.
-    const support = data ? (data.charCodeAt(cells + (k >> 2)) >> (2 * (k & 3))) & 3 : 2;
+    const support = data ? (data.charCodeAt(cells * bytesPerCell + (k >> 2)) >> (2 * (k & 3))) & 3 : 2;
     if (!support) return null;
     const x = ix * step,
       z = iz * step,
@@ -47,6 +89,19 @@ export function createNavigationGrid(world, encoded = navigationData[world.id]) 
       : null);
   }
   function clear(a, b) {
+    if (g.AUTHORED_HEIGHTFIELD?.size > 129) {
+      // For detailed geometry, route validation uses the same step-up and
+      // support-contact rules as the actual character controller.
+      const r = sweepHorizontalMovement({
+        x:a.x,y:a.y,z:a.z,dx:b.x-a.x,dz:b.z-a.z,
+        grounded:true,arenaLimit:g.ARENA_LIMIT,followDrop:g.MAX_STEP_HEIGHT,
+        supportHeight:(x,z,y)=>c.worldFootingHeight(x,z,y,y,false,radius),
+        stepUpHeight:(x,z,y,h)=>g.worldStepUpHeight(x,z,y,h,radius),
+        maxStepHeight:g.MAX_STEP_HEIGHT,
+        blockedAt:(x,z,y,fx,fz,fy)=>c.worldMoveBlockedAt(x,z,y,fx,fz,height,radius,fy)
+      });
+      return r.grounded && Math.hypot(r.x-b.x,r.z-b.z)<.035 && Math.abs(r.y-b.y)<.65;
+    }
     const d = Math.hypot(b.x - a.x, b.z - a.z),
       count = Math.max(1, Math.ceil(d / 0.6));
     let px = a.x,
@@ -64,23 +119,32 @@ export function createNavigationGrid(world, encoded = navigationData[world.id]) 
     return Math.abs(py - b.y) < 0.8;
   }
   function neighbors(n) {
-    if (edges[n.key]) return edges[n.key];
-    const out = [],
-      mask = data ? data.charCodeAt(n.key) : 255;
-    for (let i = 0; i < directions.length; i++) {
-      if (!(mask & (1 << i))) continue;
-      const b = node(n.ix + directions[i][0], n.iz + directions[i][1]);
-      if (b && (data || clear(n, b))) out.push(b);
+    const cached = detailed ? edges.get(n.key) : edges[n.key];
+    if (cached) return cached;
+    const out = [];
+    if(baked){
+      for(let i=baked.edgeOffsets[n.bakedIndex];i<baked.edgeOffsets[n.bakedIndex+1];i++)
+        out.push(nodeByIndex(baked.neighbors[i]));
+      edges.set(n.key,out);
+      return out;
     }
-    return (edges[n.key] = out);
+    for (let i = 0; i < moves.length; i++) {
+      const mask = data ? data.charCodeAt(n.key * bytesPerCell + (i >> 3)) : 255;
+      if (!(mask & (1 << (i & 7)))) continue;
+      for (const b of nodesAt(n.ix + moves[i][0], n.iz + moves[i][1])) {
+        if (data || clear(n,b)) out.push(b);
+      }
+    }
+    if (detailed) edges.set(n.key,out); else edges[n.key]=out;
+    return out;
   }
-  return { node, neighbors, clear, step, radius, height, extent, width, cells };
+  return { node, nodesAt, neighbors, clear, step, radius, height, extent, width, cells, moves, bytesPerCell };
 }
 
 export function createBotNavigator(world) {
   const g = world.geometry,
     c = world.worldCollision;
-  const { node, neighbors, clear, step, radius, height, cells, extent, width } = createNavigationGrid(world);
+  const { nodesAt, neighbors, clear, step, radius, height, cells, extent, width } = createNavigationGrid(world);
   const nearBody = new Uint8Array(cells);
   const ladderConnections = new Map(),
     dropConnections = new Map(),
@@ -97,11 +161,10 @@ export function createBotNavigator(world) {
       candidates = [];
     for (let x = -2; x <= 2; x++)
       for (let z = -2; z <= 2; z++) {
-        const n = node(ix + x, iz + z);
-        if (n && allowed(n)) candidates.push(n);
+        for(const n of nodesAt(ix+x,iz+z)) if (allowed(n)) candidates.push(n);
       }
     return candidates
-      .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))
+      .sort((a, b) => Math.hypot(a.x - p.x, a.y-p.y, a.z - p.z) - Math.hypot(b.x - p.x, b.y-p.y, b.z - p.z))
       .find((n) => clear(p, n) && segment(p, n));
   }
   function route(from, to, actors = []) {
@@ -118,7 +181,7 @@ export function createBotNavigator(world) {
     // for those cells and for both off-grid endpoints.
     nearBody.fill(0);
     for (const p of bodies) {
-      const padding = p.reach + step;
+      const padding = p.reach + step * (g.AUTHORED_HEIGHTFIELD?.size > 129 ? 3 : 1);
       const x0 = Math.max(0, extent + Math.floor((p.x - padding) / step)),
         x1 = Math.min(width - 1, extent + Math.ceil((p.x + padding) / step)),
         z0 = Math.max(0, extent + Math.floor((p.z - padding) / step)),
@@ -159,7 +222,7 @@ export function createBotNavigator(world) {
     const target = {
         x: to.x,
         z: to.z,
-        y: g.worldSupportHeight(to.x, to.z, g.terrainHeight(to.x, to.z) + 0.5, false, radius),
+        y: g.AUTHORED_HEIGHTFIELD?.size > 129 && Number.isFinite(to.y) ? g.worldSupportHeight(to.x,to.z,to.y,false,radius) : g.worldSupportHeight(to.x, to.z, g.terrainHeight(to.x, to.z) + 0.5, false, radius),
       },
       start = closest(from, allowed, segment),
       end = closest(target, allowed);
@@ -228,7 +291,7 @@ export function createBotNavigator(world) {
     push(start, heur(start));
     let found = null,
       expanded = 0;
-    while (open.length && expanded < 9000) {
+    while (open.length && expanded < (g.AUTHORED_HEIGHTFIELD?.size > 129 ? 45000 : 9000)) {
       const n = pop();
       if (n.closed === id) continue;
       n.closed = id;
@@ -238,8 +301,8 @@ export function createBotNavigator(world) {
         break;
       }
       for (const b of neighbors(n)) {
-        const d = n.cost + (b.ix !== n.ix && b.iz !== n.iz ? diagonal : step);
-        if ((b.search !== id || d < b.cost) && (!nearBody[n.key] || (allowed(b) && segment(n, b)))) {
+        const d = n.cost + Math.hypot(b.x-n.x,b.z-n.z);
+        if ((b.search !== id || d < b.cost) && (!nearBody[n.cell ?? n.key] || (allowed(b) && segment(n, b)))) {
           b.search = id;
           b.cost = d;
           b.via = n;

@@ -1,5 +1,5 @@
 import { cleanRoadPath } from './road-path.js';
-import { resolveAsset } from './object-catalog.js';
+import { resolveAsset, AUTHORED_PROP_LIMIT, ARCHITECTURAL_PROP_MIN } from './object-catalog.js';
 const finite = (v, f = 0) => (Number.isFinite(Number(v)) ? Number(v) : f);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const text = (v, max = 64, f = '') =>
@@ -67,7 +67,7 @@ export function customMapFingerprint(raw) {
 }
 function heightfield(raw, arena) {
   if (!raw || typeof raw !== 'object') return null;
-  const size = clamp(Math.round(finite(raw.size, 0)), 9, 129),
+  const size = clamp(Math.round(finite(raw.size, 0)), 9, 257),
     extent = clamp(finite(raw.extent, arena), 20, arena),
     values = Array.isArray(raw.values) ? raw.values : null;
   if (!values || values.length !== size * size) return null;
@@ -75,7 +75,7 @@ function heightfield(raw, arena) {
 }
 function materials(raw, arena) {
   if (!raw || typeof raw !== 'object') return null;
-  const size = clamp(Math.round(finite(raw.size, 0)), 9, 129),
+  const size = clamp(Math.round(finite(raw.size, 0)), 9, 257),
     extent = clamp(finite(raw.extent, arena), 20, arena),
     values = Array.isArray(raw.values) ? raw.values : null;
   if (!values || values.length !== size * size) return null;
@@ -162,19 +162,21 @@ export function sanitizeUploadedMapDefinition(raw) {
     d: clamp(finite(o?.d, 8), 1, 40),
     rot: rot(o?.rot),
   }));
-  clean.staticBoxes = arr(raw.staticBoxes || raw.props, 512)
+  clean.staticBoxes = arr(raw.staticBoxes || raw.props, AUTHORED_PROP_LIMIT)
     .map((o) => resolveAsset(o, 'prop'))
     .map((o) => ({
       id: text(o.id, 48),
       assetId: o.assetId,
       x: clamp(finite(o?.x), -arena, arena),
       z: clamp(finite(o?.z), -arena, arena),
-      w: clamp(finite(o?.w, 2), 0.3, 80),
-      d: clamp(finite(o?.d, 2), 0.3, 80),
+      w: clamp(finite(o?.w, 2), ARCHITECTURAL_PROP_MIN, 80),
+      d: clamp(finite(o?.d, 2), ARCHITECTURAL_PROP_MIN, 80),
       h: clamp(finite(o?.h, 2), 0.2, 40),
       rot: rot(o?.rot),
       yOffset: clamp(finite(o?.yOffset), -12, 30),
       kind: canonicalPropKind(o?.kind),
+      ...(o.kind==='slopedWall' ? {lean:clamp(finite(o.lean,1),-8,8)} : {}),
+      ...(o.kind==='stoneArch' ? { opening:clamp(finite(o.opening,.72),.35,.95),spring:clamp(finite(o.spring,.66),.25,.86),crown:clamp(finite(o.crown,.22),.05,.50) } : {}),
     }));
   clean.buildings = arr(raw.buildings, 128)
     .map((o) => resolveAsset(o, 'building'))
@@ -203,7 +205,8 @@ export function sanitizeUploadedMapDefinition(raw) {
       z: clamp(finite(o?.z), -arena, arena),
       w: clamp(finite(o?.w, 8), 2, 80),
       d: clamp(finite(o?.d, 10), 2, 100),
-      rise: clamp(finite(o?.rise, 3), 0.5, 24),
+      rise: clamp(finite(o?.rise, 3), 0.2, 24),
+      ...(o.kind === 'stairs' && Number.isFinite(+o.steps) ? {steps: Math.round(clamp(finite(o.steps),1,64))} : {}),
       rot: rot(o?.rot),
       yOffset: clamp(finite(o?.yOffset), -8, 20),
     }));
@@ -280,7 +283,7 @@ export function sanitizeBuilderDraftDefinition(raw) {
     };
   const roadSrc = arr(raw.roads, 256);
   clean.roads.forEach((o, i) => meta(o, roadSrc[i], { yOffset: true }));
-  const boxSrc = arr(raw.staticBoxes || raw.props, 512);
+  const boxSrc = arr(raw.staticBoxes || raw.props, AUTHORED_PROP_LIMIT);
   clean.staticBoxes.forEach((o, i) => meta(o, boxSrc[i]));
   const buildingSrc = arr(raw.buildings, 128);
   clean.buildings.forEach((o, i) => meta(o, buildingSrc[i], { archetype: true }));

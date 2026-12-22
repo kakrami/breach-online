@@ -464,8 +464,8 @@ export class BotsService {
           dz: az * step,
           grounded: !bot.infectionAirborne && !bot.botAirborne,
           arenaLimit: this.room.world.geometry.ARENA_LIMIT,
-          followDrop: GROUND_FOLLOW_DROP,
-          supportHeight: (x, z, y) => this.room.world.geometry.worldSupportHeight(x, z, y, false, bodyRadius),
+          followDrop: this.room.world.geometry.AUTHORED_HEIGHTFIELD?.size > 129 ? MAX_STEP_HEIGHT : GROUND_FOLLOW_DROP,
+          supportHeight: (x, z, y) => this.room.world.geometry.AUTHORED_HEIGHTFIELD?.size > 129 ? this.room.world.worldCollision.worldFootingHeight(x,z,y,y,false,bodyRadius) : this.room.world.geometry.worldSupportHeight(x, z, y, false, bodyRadius),
           stepUpHeight: (x, z, y, maxStep) =>
             this.room.world.geometry.worldStepUpHeight(x, z, y, maxStep, bodyRadius),
           maxStepHeight: MAX_STEP_HEIGHT,

@@ -2,7 +2,7 @@ import { createAuthoredWorldCollision } from './authored-world-collision.js';
 import { resolveLadderAttachment, ladderPathClear, legacyLadderAttachment } from './movement-model.js';
 import { supportProfile as canonicalSupportProfile, supportWeight } from './terrain-support.js';
 import { roadSegments } from './road-path.js';
-import { resolveAsset } from './object-catalog.js';
+import { resolveAsset, ARCHITECTURAL_PROP_MIN } from './object-catalog.js';
 const finite = (v, f = 0) => (Number.isFinite(Number(v)) ? Number(v) : f);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const clampNumber = (v, a, b, f) => clamp(finite(v, f), a, b);
@@ -106,12 +106,14 @@ function sanitizeStaticBoxes(list) {
       assetId: o.assetId,
       x: finite(o?.x),
       z: finite(o?.z),
-      w: clampNumber(o?.w, 0.3, 80, 2),
-      d: clampNumber(o?.d, 0.3, 80, 2),
+      w: clampNumber(o?.w, ARCHITECTURAL_PROP_MIN, 80, 2),
+      d: clampNumber(o?.d, ARCHITECTURAL_PROP_MIN, 80, 2),
       h: clampNumber(o?.h, 0.2, 40, 2),
       rot: normalizeRot(o?.rot),
       yOffset: clampNumber(o?.yOffset, -12, 30, 0),
       kind: canonicalPropKind(o?.kind),
+      ...(o.kind==='slopedWall' ? {lean:clampNumber(o.lean,-8,8,1)} : {}),
+      ...(o.kind==='stoneArch' ? { opening:clampNumber(o.opening,.35,.95,.72), spring:clampNumber(o.spring,.25,.86,.66), crown:clampNumber(o.crown,.05,.50,.22) } : {}),
     }));
 }
 function sanitizeRoads(list) {
@@ -171,7 +173,7 @@ function sanitizeTerrainModifiers(list) {
 }
 function sanitizeAuthoredHeightfield(raw, arena) {
   if (!raw || typeof raw !== 'object') return null;
-  const size = Math.max(9, Math.min(129, Math.round(finite(raw.size, 0)))),
+  const size = Math.max(9, Math.min(257, Math.round(finite(raw.size, 0)))),
     extent = clampNumber(raw.extent, 20, arena, arena),
     values = Array.isArray(raw.values) ? raw.values : null;
   if (!values || values.length !== size * size) return null;
@@ -197,7 +199,7 @@ function sampleAuthoredHeightfield(hf, x, z) {
 }
 function sanitizeAuthoredMaterials(raw, arena) {
   if (!raw || typeof raw !== 'object') return null;
-  const size = Math.max(9, Math.min(129, Math.round(finite(raw.size, 0)))),
+  const size = Math.max(9, Math.min(257, Math.round(finite(raw.size, 0)))),
     extent = clampNumber(raw.extent, 20, arena, arena),
     values = Array.isArray(raw.values) ? raw.values : null;
   if (!values || values.length !== size * size) return null;
@@ -228,7 +230,8 @@ function sanitizeElevation(list) {
       z: finite(o?.z),
       w: clampNumber(o?.w, 2, 80, 8),
       d: clampNumber(o?.d, 2, 100, 10),
-      rise: clampNumber(o?.rise, 0.5, 24, 3),
+      rise: clampNumber(o?.rise, 0.2, 24, 3),
+      ...(o.kind === 'stairs' && Number.isFinite(+o.steps) ? {steps: Math.round(clampNumber(o.steps,1,64,4))} : {}),
       rot: normalizeRot(o?.rot),
       yOffset: clampNumber(o?.yOffset, -8, 20, 0),
     }));
@@ -457,8 +460,9 @@ export function createAuthoredWorldGeometry(def = {}) {
     ...BUILDINGS.map((o) => supportProfile(o, true)),
   ];
 
-  const TERRAIN_SIZE = Math.max(244, ARENA_LIMIT * 2 + 4);
-  const TERRAIN_SEGMENTS = 128;
+  const preciseTerrain = AUTHORED_HEIGHTFIELD?.size > 129;
+  const TERRAIN_SIZE = preciseTerrain ? ARENA_LIMIT * 2 : Math.max(244, ARENA_LIMIT * 2 + 4);
+  const TERRAIN_SEGMENTS = preciseTerrain ? AUTHORED_HEIGHTFIELD.size - 1 : 128;
   const TERRAIN_HALF = TERRAIN_SIZE / 2;
   const TERRAIN_STEP = TERRAIN_SIZE / TERRAIN_SEGMENTS;
 
@@ -688,20 +692,39 @@ export function createAuthoredWorldGeometry(def = {}) {
       addBox('stoneTrim',0,0,o.w,o.d,base,base+band);
       addBox('ochreWall',0,0,o.w*.74,o.d*.74,base+band,base+o.h-band);
       addBox('stoneTrim',0,0,o.w,o.d,base+o.h-band,base+o.h);
+    } else if (kind === 'playerBoundary') {
+      addBox('playerBoundary',0,0,o.w,o.d,base,base+o.h,{supportTop:false,projectileSolid:false});
+      parts[parts.length-1].hideRender=true;
+    } else if (kind === 'slopedWall') {
+      // One editable masonry panel; close physical slices approximate its
+      // true sheared surface to within 4cm, with no gaps between slices.
+      // The renderer batches the exact inclined shape rather than showing treads.
+      const slices = Math.max(1, Math.ceil(Math.abs(o.lean) / .08));
+      for (let i=0;i<slices;i++) {
+        const t=(i+.5)/slices, offset=(t-.5)*o.lean;
+        addBox('stoneTrim',0,offset,o.w,o.d+Math.abs(o.lean)/slices,
+          base+o.h*i/slices,base+o.h*(i+1)/slices,{supportTop:i===slices-1});
+        parts[parts.length-1].hideRender=true;
+      }
+      Object.assign(parts[0],{inclinedVisual:{x:o.x,z:o.z,w:o.w,d:o.d,h:o.h,rot:o.rot,base,lean:o.lean}});
     } else if (kind === 'stoneArch') {
-      const opening = length * .72, pier = (length - opening) / 2;
-      const spring = o.h * .66, rise = o.h * .22;
+      const opening = length * o.opening, pier = (length - opening) / 2;
+      const spring = o.h * o.spring, rise = o.h * Math.min(o.crown,.96-o.spring);
       for (const sign of [-1, 1]) {
         const [px,pz] = axis(sign * (opening + pier) / 2);
         addBox('stoneTrim',px,pz,...boxDims(pier,width),base,base+o.h);
       }
-      const slices = 19;
+      const firstArchPart = parts.length;
+      const slices = Math.max(19, Math.ceil(opening / .08));
       for (let i = 0; i < slices; i++) {
         const t = (i+.5)/slices*2-1, [px,pz] = axis(t*opening/2);
         const lower = spring + rise*Math.sqrt(Math.max(0,1-t*t));
         addBox('stoneTrim',px,pz,...boxDims(opening/slices+.012,width),
           base+lower,base+o.h);
+        parts[parts.length-1].hideRender=true;
       }
+      const a=parts[firstArchPart];
+      a.archVisual={x:o.x,z:o.z,w:opening,d:width,h:o.h,base,rot:(o.rot+(longX?0:90))%360,spring:o.spring,rise:Math.min(o.crown,.96-o.spring)};
     } else if (kind === 'doorway' || kind === 'windowWall') {
       const openingW = Math.min(2, o.w * 0.5),
         openingH = Math.min(2.4, o.h * 0.8),
@@ -1392,7 +1415,7 @@ export function createAuthoredWorldGeometry(def = {}) {
             supportTop: false,
           });
     } else {
-      const steps = Math.max(4, Math.ceil(o.rise / (o.kind === 'stairs' ? 0.34 : 0.45))),
+      const steps = o.kind === 'stairs' && o.steps ? o.steps : Math.max(4, Math.ceil(o.rise / (o.kind === 'stairs' ? 0.34 : 0.45))),
         stepD = o.d / steps;
       for (let i = 0; i < steps; i++) {
         const h = (o.rise * (i + 1)) / steps,
@@ -1687,6 +1710,16 @@ export function createAuthoredWorldGeometry(def = {}) {
     return supportCells.get(cellId(Math.floor(x / cellSize), Math.floor(z / cellSize))) || empty;
   }
 
+  function worldSurfaceHeights(x, z, radius = PLAYER_RADIUS) {
+    const floor = terrainHeight(x, z);
+    const heights = [floor];
+    for (const surface of supportsNear(x,z,radius)) {
+      const y = surfaceHeightAt(surface,x,z,radius);
+      if (y != null && y > floor + 0.07 && !heights.some(h=>Math.abs(h-y)<0.07)) heights.push(y);
+    }
+    return heights.sort((a,b)=>a-b);
+  }
+
   function worldSupportHeight(
     x,
     z,
@@ -1775,6 +1808,7 @@ export function createAuthoredWorldGeometry(def = {}) {
     PLAYER_RADIUS,
     WORLD_PLAYER_COLLIDERS,
     BUILDING_WINDOW_PORTALS,
+    worldSurfaceHeights,
     worldSupportHeight,
     worldStepUpHeight,
     terrainHeight,
@@ -1863,6 +1897,7 @@ export function createAuthoredWorldGeometry(def = {}) {
     NATURAL_SUPPORTS,
     BUILDING_PLAYER_COLLIDERS,
     WORLD_PLAYER_COLLIDERS,
+    worldSurfaceHeights,
     worldSupportHeight,
     worldStepUpHeight,
     resolveCeilingCollision,
