@@ -205,7 +205,7 @@ export function sanitizeUploadedMapDefinition(raw) {
       x: clamp(finite(o?.x), -arena, arena),
       z: clamp(finite(o?.z), -arena, arena),
       w: clamp(finite(o?.w, 8), 2, 80),
-      d: clamp(finite(o?.d, 10), 2, 100),
+      d: clamp(finite(o?.d, 10), o.kind==='stairs' ? .75 : 2, 100),
       rise: clamp(finite(o?.rise, 3), 0.2, 24),
       ...(o.kind === 'stairs' && Number.isFinite(+o.steps) ? {steps: Math.round(clamp(finite(o.steps),1,64))} : {}),
       rot: rot(o?.rot),

@@ -230,7 +230,7 @@ function sanitizeElevation(list) {
       x: finite(o?.x),
       z: finite(o?.z),
       w: clampNumber(o?.w, 2, 80, 8),
-      d: clampNumber(o?.d, 2, 100, 10),
+      d: clampNumber(o?.d, o.kind==='stairs' ? .75 : 2, 100, 10),
       rise: clampNumber(o?.rise, 0.2, 24, 3),
       ...(o.kind === 'stairs' && Number.isFinite(+o.steps) ? {steps: Math.round(clampNumber(o.steps,1,64,4))} : {}),
       rot: normalizeRot(o?.rot),
