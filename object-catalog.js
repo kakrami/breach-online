@@ -1,6 +1,10 @@
 // Shared parametric assets. Dimensions are compiler inputs, never mesh-only scale.
 export const AUTHORED_PROP_LIMIT = 4096;
 export const ARCHITECTURAL_PROP_MIN = 0.15;
+export const ARCHITECTURAL_EXACT_BASE = Object.freeze(['stoneTrim','ochreWall','plasterWall','woodShutter','ceilingSlab','slopedWall','stoneArch']);
+export function exactArchitecturalBase(o) {
+  return ARCHITECTURAL_EXACT_BASE.includes(o.kind) && o.exactBase === true;
+}
 export const BUILDING_ASSETS = Object.freeze({
   custom: { label: 'Custom Building', w: 12, d: 12, levels: 2, floorH: 3.1, style: 'brick', balcony: 0 },
   rowhouse: { label: 'Row House', w: 16, d: 12, levels: 2, floorH: 3.1, style: 'brick', balcony: 2.8 },
@@ -41,6 +45,8 @@ export const PROP_ASSETS = Object.freeze({
   doorway: { label: 'Doorway', w: 4, d: 0.5, h: 3.1 },
   windowWall: { label: 'Window wall', w: 4, d: 0.5, h: 3.1 },
   crate: { label: 'Crate', w: 4, d: 4, h: 3 },
+  woodenCrate: { label: 'Timber crate', w: 2.64, d: 2.64, h: 2.64 },
+  supplyCase: { label: 'Metal supply case', w: 1.76, d: 1.76, h: 1.76 },
   barrier: { label: 'Barrier', w: 8, d: 2, h: 2.2 },
   lowwall: { label: 'Low Wall', w: 10, d: 1.5, h: 1.6 },
   pillar: { label: 'Pillar', w: 3, d: 3, h: 6 },
@@ -136,7 +142,7 @@ export function assetResizeMode(o = {}) {
     .pop()
     .toLowerCase();
   return [
-    'crate',
+    'crate', 'woodencrate', 'supplycase',
     'plasterwall', 'ochrewall', 'slopedwall', 'playerboundary', 'stonetrim', 'woodshutter', 'ceilingslab', 'stonearch', 'sandstonepillar', 'framedshutter', 'bazaardoor', 'fabriccanopy',
     'bluegate',
     'barrier',
@@ -154,7 +160,7 @@ export function assetResizeMode(o = {}) {
 
 // Shared library presets; editor and runtime resolve the same asset definitions.
 export const OBJECT_LIBRARY = Object.freeze([
-  ...['plasterWall', 'blueGate', 'slopedWall', 'playerBoundary', 'stoneTrim', 'woodShutter', 'stoneArch', 'ochreWall', 'fabricCanopy', 'wallLantern', 'ceilingSlab', 'framedShutter', 'bazaarDoor', 'sandstonePillar'].map(kind => ({key:kind, group:'Pieces', type:'prop', kind, ...PROP_ASSETS[kind]})),
+  ...['woodenCrate','supplyCase','plasterWall', 'blueGate', 'slopedWall', 'playerBoundary', 'stoneTrim', 'woodShutter', 'stoneArch', 'ochreWall', 'fabricCanopy', 'wallLantern', 'ceilingSlab', 'framedShutter', 'bazaarDoor', 'sandstonePillar'].map(kind => ({key:kind, group:'Pieces', type:'prop', kind, ...PROP_ASSETS[kind]})),
   {
     key: 'draw-building',
     label: 'Draw Building',

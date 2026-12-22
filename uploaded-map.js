@@ -1,5 +1,5 @@
 import { cleanRoadPath } from './road-path.js';
-import { resolveAsset, AUTHORED_PROP_LIMIT, ARCHITECTURAL_PROP_MIN } from './object-catalog.js';
+import { resolveAsset, AUTHORED_PROP_LIMIT, ARCHITECTURAL_PROP_MIN, exactArchitecturalBase } from './object-catalog.js';
 const finite = (v, f = 0) => (Number.isFinite(Number(v)) ? Number(v) : f);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const text = (v, max = 64, f = '') =>
@@ -79,7 +79,7 @@ function materials(raw, arena) {
     extent = clamp(finite(raw.extent, arena), 20, arena),
     values = Array.isArray(raw.values) ? raw.values : null;
   if (!values || values.length !== size * size) return null;
-  return { size, extent, values: values.map((v) => clamp(Math.round(finite(v)), 0, 8)) };
+  return { size, extent, values: values.map((v) => clamp(Math.round(finite(v)), 0, 9)) };
 }
 function scalars(obj, maxKeys = 96) {
   const out = {};
@@ -175,6 +175,7 @@ export function sanitizeUploadedMapDefinition(raw) {
       rot: rot(o?.rot),
       yOffset: clamp(finite(o?.yOffset), -12, 30),
       kind: canonicalPropKind(o?.kind),
+      ...(exactArchitecturalBase(o) ? {exactBase:true} : {}),
       ...(o.kind==='slopedWall' ? {lean:clamp(finite(o.lean,1),-8,8)} : {}),
       ...(o.kind==='stoneArch' ? { opening:clamp(finite(o.opening,.72),.35,.95),spring:clamp(finite(o.spring,.66),.25,.86),crown:clamp(finite(o.crown,.22),.05,.50) } : {}),
     }));
