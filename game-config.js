@@ -1,5 +1,5 @@
-export const APP_VERSION = '4.13.0';
-export const BUILD_ID = '20261221T154600Z';
+export const APP_VERSION = '4.14.0';
+export const BUILD_ID = '20261221T234938Z';
 export const PROTOCOL_VERSION = 116;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -85,7 +85,8 @@ export function normalizeKillstreakSelection(value, { fill = true } = {}) {
   return KILLSTREAK_ORDER.filter((id) => picked.includes(id)).slice(0, KILLSTREAK_SELECTION_COUNT);
 }
 
-export const MAP_ORDER = ['highlands', 'depot', 'yard', 'rig', 'moon', 'custom-map'];
+export const OFFICIAL_MAP_ORDER = Object.freeze(['highlands', 'depot', 'yard', 'rig', 'switchback']);
+export const MAP_ORDER = [...OFFICIAL_MAP_ORDER, 'moon', 'custom-map'];
 export const DEFAULT_MAP_ID = 'highlands';
 export const MAPS = Object.freeze({
   moon: Object.freeze({ id: 'moon', name: 'LUNAR OUTPOST', short: 'LUNAR OUTPOST' }),
@@ -93,6 +94,7 @@ export const MAPS = Object.freeze({
   depot: Object.freeze({ id: 'depot', name: 'FREIGHT DEPOT', short: 'DEPOT' }),
   yard: Object.freeze({ id: 'yard', name: 'CONTAINER YARD', short: 'YARD' }),
   rig: Object.freeze({ id: 'rig', name: 'DUST RIG', short: 'RIG' }),
+  switchback: Object.freeze({ id: 'switchback', name: 'SWITCHBACK', short: 'SWITCHBACK' }),
   'custom-map': Object.freeze({ id: 'custom-map', name: 'CUSTOM MAP', short: 'CUSTOM' }),
 });
 export function normalizeMapId(value) {

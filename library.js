@@ -5,6 +5,8 @@ import {
   customMapFingerprint,
   customMapSummary,
 } from './uploaded-map.js';
+import { OFFICIAL_MAP_ORDER, mapSpec } from './game-config.js';
+import { SWITCHBACK_MAP } from './authored-map-switchback.js';
 import { safeClientId, safeClientAuth, sha256Hex } from './core/identity.js';
 export class MapLibrary {
   constructor(ctx, env) {
@@ -54,40 +56,10 @@ export class MapLibrary {
     };
   }
   official() {
-    return [
-      {
-        id: 'highlands',
-        name: 'HIGHLANDS',
-        source: 'official',
-        summary: {
-          theme: 'highlands',
-        },
-      },
-      {
-        id: 'depot',
-        name: 'FREIGHT DEPOT',
-        source: 'official',
-        summary: {
-          theme: 'depot',
-        },
-      },
-      {
-        id: 'yard',
-        name: 'CONTAINER YARD',
-        source: 'official',
-        summary: {
-          theme: 'yard',
-        },
-      },
-      {
-        id: 'rig',
-        name: 'DUST RIG',
-        source: 'official',
-        summary: {
-          theme: 'rig',
-        },
-      },
-    ];
+    return OFFICIAL_MAP_ORDER.map((id) => ({
+      id, name: mapSpec(id).name, source: 'official',
+      summary: { theme: id === 'switchback' ? SWITCHBACK_MAP.theme : id },
+    }));
   }
   async fetch(request) {
     const url = new URL(request.url);

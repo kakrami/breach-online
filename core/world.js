@@ -25,6 +25,8 @@ import { createAuthoredWorldCollision } from '../authored-world-collision.js';
 import { createAuthoredServerCollision } from '../authored-server-collision.js';
 import { createAuthoredSpawnDirector } from '../authored-spawn-director.js';
 import { sanitizeUploadedMapDefinition } from '../uploaded-map.js';
+import { SWITCHBACK_MAP } from '../authored-map-switchback.js';
+const switchbackGeometry = createAuthoredWorldGeometry(SWITCHBACK_MAP);
 export const GAME_VERSION = APP_VERSION;
 export const FALLBACK_CUSTOM_MAP_DEFINITION = sanitizeUploadedMapDefinition(CUSTOM_MAP_DEFINITION);
 export function compileCustomWorld(definitionInput) {
@@ -78,6 +80,13 @@ export const WORLD_BUNDLES = Object.freeze({
     spawns: MoonSpawns,
     worldCollision: MoonWorldCollision,
     serverCollision: MoonServerCollision,
+  }),
+  switchback: Object.freeze({
+    id: 'switchback',
+    geometry: switchbackGeometry,
+    spawns: createAuthoredSpawnDirector(SWITCHBACK_MAP),
+    worldCollision: createAuthoredWorldCollision(switchbackGeometry),
+    serverCollision: createAuthoredServerCollision(switchbackGeometry),
   }),
   'custom-map': FallbackCustomWorld,
 });
