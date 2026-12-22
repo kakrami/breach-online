@@ -55,6 +55,30 @@ function localPoint(c, x, z) {
     dz = z - c.z;
   return { x: dx * cs - dz * sn, z: dx * sn + dz * cs };
 }
+// Intersect the actual support footprint, rather than using the expanded
+// player collision radius as a hand-placement surface.
+function ledgeContact(c, x, z, endX, endZ, topY) {
+  const dx = endX - x, dz = endZ - z, length = Math.hypot(dx, dz);
+  if (length < 0.001) return null;
+  const ux = dx / length, uz = dz / length;
+  let lo = 0, hi = length;
+  const inside = (d) => {
+    const px = x + ux * d, pz = z + uz * d;
+    if (c.type === 'round') return Math.hypot(px-c.x, pz-c.z) <= c.r;
+    const p = localPoint(c, px, pz);
+    return Math.abs(p.x) <= c.w / 2 && Math.abs(p.z) <= c.d / 2;
+  };
+  if (!inside(hi)) return null;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (inside(mid)) hi = mid; else lo = mid;
+  }
+  const d = hi + Math.min(0.13, Math.max(0.025, (length-hi)*0.3));
+  return { contactX: x + ux*d, contactY: topY, contactZ: z + uz*d,
+    // The initial part of the move can close free space, but cannot push
+    // the player's capsule into the wall before their feet clear the top.
+    approachDistance: Math.max(0, hi - 0.63) };
+}
 function topAt(c, x, z) {
   if (c.type === 'ramp') {
     const z1 = c.z1 ?? c.z,
@@ -316,11 +340,20 @@ export function createTraversalResolver({
         rise: Math.max(rise, landingRise),
         topY: Math.max(topY, landing.endY),
         ...landing,
+        ...ledgeContact(c, px, pz, landing.endX, landing.endZ, landing.endY),
         dirX: dx,
         dirZ: dz,
       };
     }
-    return candidate && sweptPathClear(candidate, px, py, pz, h, r) ? candidate : null;
+    if (!candidate) return null;
+    if (sweptPathClear(candidate, px, py, pz, h, r)) return candidate;
+    // Corner approaches can require a strictly vertical start. Never reject
+    // a previously valid climb merely because the optional approach is blocked.
+    if (candidate.mode === 'mantle' && candidate.approachDistance > 0) {
+      const stationary = { ...candidate, approachDistance: 0 };
+      if (sweptPathClear(stationary, px, py, pz, h, r)) return stationary;
+    }
+    return null;
   }
 
   return Object.freeze({ findTraversalCandidate, affordances: compiled });

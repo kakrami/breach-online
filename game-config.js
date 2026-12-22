@@ -1,6 +1,6 @@
-export const APP_VERSION = '4.14.22';
-export const BUILD_ID = '20261222T195100Z';
-export const PROTOCOL_VERSION = 117;
+export const APP_VERSION = '4.14.23';
+export const BUILD_ID = '20261222T220639Z';
+export const PROTOCOL_VERSION = 118;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
 export const MAX_BOTS_PER_TEAM = 8;

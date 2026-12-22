@@ -174,7 +174,7 @@ export function createTraversalPlan(candidate, startX, startY, startZ, startedAt
   const durationMs =
     mode === 'vault'
       ? Math.round(Math.max(300, Math.min(430, 300 + distance * 34)))
-      : Math.round(Math.max(380, Math.min(540, 390 + rise * 72 + distance * 24)));
+      : Math.round(Math.max(480, Math.min(760, 435 + rise * 140 + distance * 54)));
   return {
     seq: Math.max(0, Math.floor(Number(seq) || 0)),
     mode,
@@ -188,6 +188,10 @@ export function createTraversalPlan(candidate, startX, startY, startZ, startedAt
     endY: ey,
     endZ: ez,
     peakY: Math.max(Number(candidate.peakY) || ey, ey + 0.08),
+    contactX: Number.isFinite(candidate.contactX) ? candidate.contactX : null,
+    contactY: Number.isFinite(candidate.contactY) ? candidate.contactY : null,
+    contactZ: Number.isFinite(candidate.contactZ) ? candidate.contactZ : null,
+    approachDistance: Math.min(distance * 0.75, Math.max(0, Number(candidate.approachDistance) || 0)),
     startedAt: Number(startedAt) || 0,
     durationMs,
     endGrounded: candidate.endGrounded !== false,
@@ -236,18 +240,18 @@ export function traversalPose(plan, now) {
     z = sz + (ez - sz) * cross;
     y = sy + (clearanceY - sy) * lift + (ey - clearanceY) * settle;
   } else {
-    // Mantle is a two-stage pull: rise to hand height, then move the hips onto
-    // the ledge. The motion is deterministic on client and server.
-    // Lift the capsule clear of the ledge before pulling it forward.  The old
-    // overlap-first curve moved horizontally while the feet were still below
-    // the obstacle top; that only worked because traversal bypassed collision.
-    // Mantle motion is now physically sweepable from start to finish.
-    const lift = smooth01(Math.min(1, p / 0.46)),
-      pull = smooth01(Math.max(0, (p - 0.48) / 0.52));
+    // Close the free approach while rising, then pull over the ledge as
+    // soon as the feet are clear. The capsule remains sweepable throughout.
+    const lift = smooth01(p / 0.49),
+      settle = smooth01((p - 0.72) / 0.28);
+    const length = Math.hypot(ex-sx, ez-sz),
+      approach = length > 0.001 ? Math.min(0.75, (Number(plan.approachDistance)||0)/length) : 0,
+      advance = approach * smooth01(p / 0.42) + (1-approach)*smooth01((p-0.43)/0.57);
     const grabY = Math.max(ey + 0.055, Math.min(Number(plan.peakY) || ey + 0.1, ey + 0.18));
-    x = sx + (ex - sx) * pull;
-    z = sz + (ez - sz) * pull;
-    y = sy + (grabY - sy) * lift + (ey - grabY) * smooth01(Math.max(0, (p - 0.78) / 0.22));
+    x = sx + (ex - sx) * advance;
+    z = sz + (ez - sz) * advance;
+    y = sy + (grabY - sy) * lift + (ey - grabY) * settle;
+
   }
   return { x, y, z, progress: p, done: raw >= 1, mode: plan.mode };
 }
