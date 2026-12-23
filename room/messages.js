@@ -217,6 +217,9 @@ export class MessagesService {
         now,
       });
     }
+    if(this.room.killstreakEffects?.some(e=>e.kind==='devourer'&&e.ownerId===me.clientId&&now<e.endsAt)&&
+       ['fire','melee','throw','equipmentAction','reload','weapon','traverse','ladder'].includes(payload.t))return;
+    if(payload.t==='devourerControl'){this.room.rewards.devourerCommand(socket,me,payload,now);return;}
     if (payload.t === 'supplyInteract') {
       this.room.rewards.supplyInteract(socket,me,payload,now);
       return;

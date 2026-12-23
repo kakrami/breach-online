@@ -61,6 +61,7 @@ export class AccessService {
                     'killstreakLoadout',
                     'killstreak',
                     'supplyInteract',
+                    'devourerControl',
                     'replaySkip',
                     'team',
                     'name',
