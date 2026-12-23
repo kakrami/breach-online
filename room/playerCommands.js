@@ -459,6 +459,13 @@ export class PlayerCommandsService {
         targetRewindMs,
         consumeAmmo: i === 0 && !unlimited,
         primaryShot: i === 0,
+        // Replay the validated trigger view, not the projectile's random spread.
+        playerView: i === 0 ? {
+          x: shooterPose.x, y: shooterPose.y, z: shooterPose.z,
+          yaw: reticle.yaw, pitch: reticle.pitch, ads: me.ads, aimBlend: adsAmount,
+          crouched: !!shooterPose.crouched, sliding: !!me.sliding,
+          ammoCount: me.ammo[weapon], hp: me.hp,
+        } : undefined,
       });
     }
     if (matchMode(meta.match) === 'infection') {

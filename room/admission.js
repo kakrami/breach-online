@@ -576,6 +576,7 @@ export class AdmissionService {
       customMapName: meta.customMap?.name || undefined,
       match: publicMatchState(meta.match, Date.now()),
       reconPulse: this.room.rewards.reconSnapshot(attachment),
+      resupplyZones: this.room.rewards.resupplySnapshot(attachment),
       custom: this.room.isCustomMatch(meta),
       serverTime: Date.now(),
       protocol: PROTOCOL_VERSION,

@@ -148,6 +148,7 @@ export class MovementCommandsService {
           yaw: me.yaw,
           pitch: me.pitch,
           ads: !!me.ads,
+          adsAmount: clamp(finiteNumber(me.adsAmount, +!!me.ads), 0, 1),
           crouched: !!me.crouched,
           sprinting: !!me.sprinting,
           sliding: !!me.sliding,

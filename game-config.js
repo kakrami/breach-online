@@ -1,5 +1,5 @@
-export const APP_VERSION = '4.14.29';
-export const BUILD_ID = '20261223T052507Z';
+export const APP_VERSION = '4.14.30';
+export const BUILD_ID = '20261223T055750Z';
 export const PROTOCOL_VERSION = 122;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -36,7 +36,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
     short: 'SUPPLY',
     kills: 4,
     targeted: false,
-    description: 'Instantly refills health and supplies for you and nearby allies.',
+    description: 'Creates a 12-second supply zone. You and nearby allies each get one full refill when low on health, ammo or equipment.',
   }),
   ufo: Object.freeze({
     id: 'ufo',
@@ -68,7 +68,8 @@ export const KILLSTREAK_SPECS = Object.freeze({
     short: 'ASTEROIDS',
     kills: 10,
     targeted: true,
-    targetRadius: 20,
+    targetRadius: 28,
+    impactRadius: 11.5,
     description: 'Choose a zone for a rapid meteor barrage.',
   }),
   solarnuke: Object.freeze({
@@ -77,7 +78,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
     short: 'NUKE',
     kills: 15,
     targeted: false,
-    description: 'An immense solar flare engulfs the battlefield.',
+    description: 'A falling sun strikes the battlefield in a massive molten eruption.',
   }),
 });
 export const DEFAULT_KILLSTREAK_SELECTION = Object.freeze(['ufo', 'lightning', 'asteroids']);

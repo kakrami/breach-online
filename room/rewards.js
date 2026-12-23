@@ -15,7 +15,7 @@ import { sendJson } from '../core/http.js';
 import { freshAmmo, freshEquipment, actorPrimaryWeapon, safeSecondaryWeapon } from '../core/inventory.js';
 import { sendLoadout } from '../core/snapshots.js';
 const RESUPPLY_RADIUS = 14;
-const RESUPPLY_DURATION_MS = 1600;
+const RESUPPLY_DURATION_MS = 12000;
 export class RewardsService {
   constructor(room) {
     this.room = room;
@@ -113,6 +113,23 @@ export class RewardsService {
         }
       : null;
   }
+  resupplySnapshot(player, now = Date.now()) {
+    const match = this.room.metaCache?.match;
+    if (!player?.clientId || player.replaced || match?.status !== 'active') return [];
+    const mode = matchMode(match);
+    return this.room.killstreakEffects.filter(effect =>
+      effect.kind === 'resupply' && now < effect.endsAt &&
+      effect.session === match.sessionId && effect.wave === (match.wave || 0) &&
+      (effect.ownerId === player.clientId ||
+        combatantsAreFriendly(mode, effect.ownerId, effect.ownerTeam, player.clientId, player.team)),
+    ).map(effect => ({
+      t: 'killstreakFx', phase: 'start', kind: 'resupply', id: effect.id,
+      ownerId: effect.ownerId, ownerTeam: effect.ownerTeam,
+      x: effect.x, y: effect.y, z: effect.z, radius: effect.radius,
+      startedAt: effect.startedAt, endsAt: effect.endsAt,
+      claimedLocally: effect.claimed.has(player.clientId), quiet: true,
+    }));
+  }
   activateKillstreak(socket, player, kind, now, target = {}) {
     const id = normalizeKillstreak(kind),
       spec = KILLSTREAK_SPECS[id];
@@ -176,11 +193,14 @@ export class RewardsService {
         x,
         y: finiteNumber(player.y, 0),
         z,
+        session: this.room.metaCache?.match?.sessionId,
+        wave: this.room.metaCache?.match?.wave || 0,
         radius: RESUPPLY_RADIUS,
         endsAt: now + RESUPPLY_DURATION_MS,
+        claimed: new Set(),
+        nextAt: now,
       };
       this.room.killstreakEffects.push(effect);
-      this.applyResupply(effect, socket, player, now);
     } else if (id === 'ufo')
       this.room.killstreakEffects.push({
         ...base,
@@ -202,8 +222,8 @@ export class RewardsService {
       // One center impact, eight evenly-spaced outer impacts. Unlike a
       // purely random cluster, the indicated target circle has reliable coverage.
       const impacts = [],
-        targetRadius = Number(spec.targetRadius) || 20,
-        impactRadius = 8.2,
+        targetRadius = spec.targetRadius,
+        impactRadius = spec.impactRadius,
         spread = Math.max(0, targetRadius - impactRadius),
         offset = Math.random() * Math.PI * 2;
       for (let i = 0; i < 9; i++) {
@@ -213,6 +233,9 @@ export class RewardsService {
           ix = clamp(x + Math.cos(angle) * radius, -mapLimit, mapLimit),
           iz = clamp(z + Math.sin(angle) * radius, -mapLimit, mapLimit),
           warnAt = now + 120 + i * 225;
+        // At a map corner several projected impacts can collapse to the same
+        // point. Do not warn or apply the identical blast more than once.
+        if (impacts.some((impact) => Math.hypot(ix - impact.x, iz - impact.z) < 0.01)) continue;
         impacts.push({
           index: i,
           x: ix,
@@ -266,9 +289,12 @@ export class RewardsService {
       blastAt: finiteNumber(activeEffect.blastAt, 0),
       seed: Math.floor(finiteNumber(activeEffect.seed, 0)),
     });
+    if (id === 'resupply') this.applyResupply(activeEffect, now, socket, player);
     return true;
   }
-  applyResupply(effect, ownerSocket, owner, now) {
+  applyResupply(effect, now, ownerSocket = null, owner = null) {
+    if (now >= effect.endsAt || now < effect.nextAt) return;
+    effect.nextAt = now + 200;
     const mode = matchMode(this.room.metaCache?.match);
     const eligible = (actor, id) =>
       !!id && !actor.replaced && Number(actor.hp) > 0 &&
@@ -280,23 +306,31 @@ export class RewardsService {
       Math.abs(finiteNumber(actor.y, effect.y) - effect.y) <= 3;
     const replenish = (actor, socket, isBot) => {
       const id = isBot ? actor.id : actor.clientId;
-      if (!eligible(actor, id)) return false;
+      if (!eligible(actor, id) || effect.claimed.has(id)) return false;
       const healthRestored = Math.max(0, 100 - actor.hp);
-      actor.hp += healthRestored;
       const fullAmmo = freshAmmo(actor);
       const owned = isBot ? [actorPrimaryWeapon(actor)] :
         [actorPrimaryWeapon(actor), safeSecondaryWeapon(actor.secondaryWeapon)];
-      actor.ammo = { ...actor.ammo };
       let ammoRestored = 0;
+      let ammoLow = false;
       for (const weapon of new Set(owned)) {
-        ammoRestored += Math.max(0, fullAmmo[weapon] - finiteNumber(actor.ammo[weapon], 0));
-        actor.ammo[weapon] = fullAmmo[weapon];
+        const remaining = finiteNumber(actor.ammo?.[weapon], 0);
+        ammoRestored += Math.max(0, fullAmmo[weapon] - remaining);
+        if (remaining <= fullAmmo[weapon] * .6) ammoLow = true;
       }
       const fullEquipment = freshEquipment(actor.tactical, actor.lethal);
       let equipmentRestored = 0;
       for (const [kind, count] of Object.entries(fullEquipment))
         equipmentRestored += Math.max(0, count - finiteNumber(actor.equipment?.[kind], 0));
+      // Don't waste the once-per-player refill on one shot or a scratch.
+      // A meaningful deficit in any resource restores all three.
+      if (!(healthRestored >= 20 || ammoLow || equipmentRestored > 0)) return false;
+      effect.claimed.add(id);
+      actor.hp += healthRestored;
+      actor.ammo = { ...actor.ammo };
+      for (const weapon of new Set(owned)) actor.ammo[weapon] = fullAmmo[weapon];
       actor.equipment = fullEquipment;
+      const cancelledReload = !!actor.reloadAt;
       actor.reloadAt = 0;
       actor.reloadWeapon = '';
       if (socket) {
@@ -304,19 +338,20 @@ export class RewardsService {
         sendLoadout(socket, actor, { action: 'resupply' });
         sendJson(socket, {
           t: 'killstreakFx', kind: 'resupply', phase: 'receipt',
-          ownerId: effect.ownerId, ownerTeam: effect.ownerTeam,
+          id: effect.id, ownerId: effect.ownerId, ownerTeam: effect.ownerTeam,
           healthRestored, ammoRestored, equipmentRestored,
         });
       }
+      if (cancelledReload) this.room.replication.broadcast({ t: 'reload', id, reloadAt: 0, weapon: actor.weapon });
       this.room.replication.broadcast({ t: 'health', id, hp: actor.hp });
       return true;
     };
     // Use the already-mutated owner attachment so the spent streak remains spent.
-    replenish(owner, ownerSocket, false);
+    if (owner && ownerSocket) replenish(owner, ownerSocket, false);
     for (const socket of this.room.ctx.getWebSockets()) {
       if (socket === ownerSocket) continue;
       const actor = socket.deserializeAttachment() || {};
-      if (actor.clientId !== effect.ownerId) replenish(actor, socket, false);
+      replenish(actor, socket, false);
     }
     for (const actor of this.room.bots) replenish(actor, null, true);
   }
@@ -591,7 +626,7 @@ export class RewardsService {
     effect.nextAt = now + 650 + Math.floor(Math.random() * 190);
   }
   stepAsteroidKillstreak(effect, now, settings) {
-    const radius = effect.impactRadius || 8.2;
+    const radius = effect.impactRadius || KILLSTREAK_SPECS.asteroids.impactRadius;
     for (const impact of effect.impacts) {
       if (!impact.warned && now >= impact.warnAt) {
         impact.warned = true;
@@ -655,18 +690,25 @@ export class RewardsService {
     }
   }
   stepEarthquakeKillstreak(effect, now) {
-    if (now < effect.nextAt) return;
+    if (now < effect.nextAt || now >= effect.endsAt) return;
     const phase = 1.02 + 0.24 * Math.sin(effect.pulses * 1.73 + (effect.seed % 97) * 0.11),
       angle = (effect.seed % 6283) / 1000 + effect.pulses * 1.91,
       strength = Math.max(0.82, phase),
-      pushMagnitude = 1.12,
+      pushMagnitude = 2.65,
       pushX = Math.cos(angle) * pushMagnitude * strength,
       pushZ = Math.sin(angle) * pushMagnitude * strength;
     for (const entry of this.killstreakEnemies(effect.ownerId, effect.ownerTeam, now)) {
       const actor = entry.actor;
-      actor.knockVelocityX = clamp(finiteNumber(actor.knockVelocityX, 0) + pushX, -7.5, 7.5);
-      actor.knockVelocityZ = clamp(finiteNumber(actor.knockVelocityZ, 0) + pushZ, -7.5, 7.5);
-      if (entry.socket) {
+      if (entry.isBot) {
+        // Separate from ordinary hit knockback, which has different bot rules.
+        actor.quakeVelocityX = clamp(finiteNumber(actor.quakeVelocityX, 0) + pushX, -7.5, 7.5);
+        actor.quakeVelocityZ = clamp(finiteNumber(actor.quakeVelocityZ, 0) + pushZ, -7.5, 7.5);
+        actor.quakeControlUntil = Math.min(effect.endsAt, now + 760);
+        actor.quakeSeed = effect.seed;
+        actor.quakeStrength = strength;
+      } else if (entry.socket) {
+        actor.knockVelocityX = clamp(finiteNumber(actor.knockVelocityX, 0) + pushX, -7.5, 7.5);
+        actor.knockVelocityZ = clamp(finiteNumber(actor.knockVelocityZ, 0) + pushZ, -7.5, 7.5);
         entry.socket.serializeAttachment(actor);
         sendJson(entry.socket, {
           t: 'killstreakControl',
@@ -734,6 +776,7 @@ export class RewardsService {
       const effect = this.room.killstreakEffects[i];
       if (!effect) break;
       if (effect.kind === 'ufo') this.stepUfoKillstreak(effect, now, settings);
+      else if (effect.kind === 'resupply') this.applyResupply(effect, now);
       else if (effect.kind === 'lightning') this.stepLightningKillstreak(effect, now, settings);
       else if (effect.kind === 'asteroids') this.stepAsteroidKillstreak(effect, now, settings);
       else if (effect.kind === 'earthquake') this.stepEarthquakeKillstreak(effect, now);

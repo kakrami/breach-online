@@ -44,6 +44,7 @@ export class ProjectilesService {
     consumeAmmo = true,
     primaryShot = consumeAmmo,
     botView,
+    playerView,
   }) {
     const id = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
     const safe = safeWeapon(weapon),
@@ -125,6 +126,7 @@ export class ProjectilesService {
       consumeAmmo,
       primaryShot: !!primaryShot,
       botView,
+      playerView,
       at: bornAt,
     });
   }

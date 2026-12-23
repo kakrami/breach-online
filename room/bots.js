@@ -1,3 +1,4 @@
+import { earthquakeAimOffset } from '../earthquake-motion.js';
 import { actorDetour } from '../bot-steering.js';
 import { actorScale, roleMovement } from '../actor-rules.js';
 import { infectionAbilityActive } from '../infection-rules.js';
@@ -186,6 +187,11 @@ export class BotsService {
             aimNoiseYaw: 0,
             aimNoisePitch: 0,
             aimNoiseUntil: 0,
+            quakeVelocityX: 0,
+            quakeVelocityZ: 0,
+            quakeControlUntil: 0,
+            quakeAimYaw: 0,
+            quakeAimPitch: 0,
             burstShotsLeft: 0,
             burstPauseUntil: 0,
             fireHeat: 0,
@@ -225,6 +231,10 @@ export class BotsService {
       if (!finiteNumber(bot.nextEquipmentAt, 0)) bot.nextEquipmentAt = now + botEquipmentDelay(profile);
       if (!Number.isFinite(Number(bot.aimYaw))) bot.aimYaw = finiteNumber(bot.yaw, 0);
       if (!Number.isFinite(Number(bot.aimPitch))) bot.aimPitch = 0;
+      // Undo the previous rendered disturbance before normal AI tracking runs.
+      bot.aimYaw = normalizeAngle(bot.aimYaw - finiteNumber(bot.quakeAimYaw, 0));
+      bot.aimPitch -= finiteNumber(bot.quakeAimPitch, 0);
+      bot.quakeAimYaw = bot.quakeAimPitch = 0;
       if (mode === 'infection' && now < (bot.frozenUntil || 0)) continue;
       if (mode === 'infection') this.room.infection.botAir(bot, now, dt, settings);
       this.advanceBotVertical(bot, dt, settings);
@@ -725,6 +735,13 @@ export class BotsService {
         }
         return false;
       };
+      if (mode !== 'infection' && (bot.quakeVelocityX || bot.quakeVelocityZ)) {
+        const quake = advanceKnockback(bot.quakeVelocityX, bot.quakeVelocityZ, dt),
+          distance = Math.hypot(quake.dx, quake.dz);
+        if (distance > 0.001) tryMove(quake.dx / distance, quake.dz / distance, distance);
+        bot.quakeVelocityX = quake.xVelocity;
+        bot.quakeVelocityZ = quake.zVelocity;
+      }
       if (mode === 'infection') {
         const knock = advanceKnockback(bot.knockVelocityX || 0, bot.knockVelocityZ || 0, dt),
           d = Math.hypot(knock.dx, knock.dz);
@@ -1091,6 +1108,15 @@ export class BotsService {
         !bot.reloadAt;
       bot.ads = !!wantsAds;
       const aimError = aimBotAtTarget(bot, target, now, dt, profile, PLAYER_HEIGHT, eyeY(target) - target.y);
+      if (now < finiteNumber(bot.quakeControlUntil, 0)) {
+        // Bot tracking remains functional, but its actual firing direction wobbles
+        // just as a human's input does. No arbitrary fire lock or damage bonus.
+        const offset = earthquakeAimOffset(now, bot.quakeSeed, bot.quakeStrength);
+        bot.quakeAimYaw = offset.yaw;
+        bot.quakeAimPitch = offset.pitch;
+        bot.aimYaw = normalizeAngle(bot.aimYaw + offset.yaw);
+        bot.aimPitch += offset.pitch;
+      }
       const bodyTarget =
         mode === 'infection' || bot.ads
           ? bot.aimYaw
@@ -1270,7 +1296,7 @@ export class BotsService {
             // Record the view once per trigger, before recoil and independently of spread.
             botView:
               pellet === 0
-                ? { x: bot.x, y: bot.y, z: bot.z, yaw: bot.aimYaw, pitch: bot.aimPitch, ads: bot.ads }
+                ? { x: bot.x, y: bot.y, z: bot.z, yaw: bot.aimYaw, pitch: bot.aimPitch, ads: bot.ads, ammoCount: bot.ammo[botWeapon], hp: bot.hp }
                 : undefined,
           });
         }
