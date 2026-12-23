@@ -300,6 +300,9 @@ export class MessagesService {
         now,
       });
     }
+    if (payload.t === 'melee') {
+      return this.room.playerCommands.onMelee({socket,payload,me,meta,now,settings});
+    }
     if (payload.t === 'fire') {
       return this.room.playerCommands.onFire({
         socket,

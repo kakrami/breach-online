@@ -1,7 +1,7 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.45';
-export const BUILD_ID = '20261223T181328Z';
-export const PROTOCOL_VERSION = 124;
+export const APP_VERSION = '4.14.46';
+export const BUILD_ID = '20261223T182721Z';
+export const PROTOCOL_VERSION = 125;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
 export const MAX_BOTS_PER_TEAM = 10;
@@ -125,8 +125,8 @@ export function mapSpec(value) {
   return MAPS[normalizeMapId(value)];
 }
 
-// Fictional game-only weapon variants. Family identifies the shared animation/art
-// contract; each variant retains an independent inventory ID and tuning profile.
+// Fictional game weapons. Family identifies the shared action contract.
+// Every ID has an independent authored model, inventory and game tuning.
 export const WEAPON_VARIANTS = Object.freeze({
   vanguard: { family: 'assault', name: 'VANGUARD', role: 'Steady all-rounder', palette: 0x59717b, stripe: 0xbecbd3, tone: 0.93, spec: { mag: 24, damage: 33, cooldownMs: 105, recoilPitch: 0.007, recoilYaw: 0.0038, adsInMs: 168 }, accuracy: { hipDeg: 1.55, fireDeg: 0.14 } },
   kestrel: { family: 'assault', name: 'KESTREL', role: 'Agile carbine', palette: 0x737d58, stripe: 0xe8b856, tone: 1.11, spec: { mag: 26, damage: 29, cooldownMs: 80, adsInMs: 148, adsMoveSpeedScale: 1.0, minDamageScale: 0.56 }, accuracy: { hipDeg: 1.45, fireDeg: 0.24 } },
@@ -138,6 +138,9 @@ export const WEAPON_VARIANTS = Object.freeze({
   ember: { family: 'pistol', name: 'EMBER', role: 'Deliberate backup', palette: 0x795b50, stripe: 0xe2a26e, tone: 0.87, spec: { mag: 8, damage: 43, cooldownMs: 245, reloadMs: 1220, adsInMs: 148 }, accuracy: { hipDeg: 1.5, fireDeg: 0.32 } },
   scatter: { family: 'shotgun', name: 'SCATTER', role: 'Light close-range option', palette: 0x5f6d64, stripe: 0xc2c6ae, tone: 1.09, spec: { mag: 5, damage: 12.5, cooldownMs: 700, adsInMs: 135, reloadMs: 580 }, accuracy: { hipDeg: 4.6, adsDeg: 2.7 } },
   maul: { family: 'semiShotgun', name: 'MAUL', role: 'Heavier follow-up option', palette: 0x62606f, stripe: 0xc1a3c5, tone: 0.88, spec: { mag: 5, damage: 14, cooldownMs: 485, reloadMs: 1930, adsInMs: 185 }, accuracy: { hipDeg: 4.8, adsDeg: 2.8 } },
+  raptor: { family: 'assault', name: 'RAPTOR', role: 'Light assault rifle · fast handling, small magazine', palette: 0x51615a, stripe: 0xe3b968, tone: 1.04, spec: { mag: 18, damage: 39, cooldownMs: 108, reloadMs: 1450, adsInMs: 136, adsMoveSpeedScale: 1.04, minDamageScale: 0.51 }, accuracy: { hipDeg: 1.6, fireDeg: .31 } },
+  ion: { family: 'pistol', name: 'ION', role: 'Fast compact sidearm · light hits, rapid follow-up', palette: 0x535e70, stripe: 0x5bd6d1, tone: 1.19, spec: { mag: 13, damage: 24, cooldownMs: 95, reloadMs: 1050, adsInMs: 105, automatic: true, minDamageScale: .46 }, accuracy: { hipDeg: 1.7, fireDeg: .37, fireMaxDeg: 1.4 } },
+  bulwark: { family: 'machineGun', name: 'BULWARK', role: 'Heavy support · deep magazine, slow handling', palette: 0x535650, stripe: 0xb9a17b, tone: .80, spec: { mag: 100, damage: 30, cooldownMs: 110, reloadMs: 4350, adsInMs: 385, adsMoveSpeedScale: .65, sprintOutMs: 385 }, accuracy: { hipDeg: 2.8, fireDeg: .16, fireMaxDeg: 1.6 } },
 });
 export function weaponFamily(weapon) {
   return WEAPON_VARIANTS[weapon]?.family || weapon;
@@ -156,8 +159,8 @@ export const WEAPON_ORDER = [
   'rpg',
   ...Object.keys(WEAPON_VARIANTS),
 ];
-export const PRIMARY_WEAPONS = ['assault', 'vanguard', 'kestrel', 'ump', 'cyclone', 'machineGun', 'sentry', 'battleRifle', 'warden', 'sniper', 'oracle'];
-export const SECONDARY_WEAPONS = ['pistol', 'sidekick', 'ember', 'akimbo1887', 'shotgun', 'scatter', 'semiShotgun', 'maul', 'grenadeLauncher', 'rpg'];
+export const PRIMARY_WEAPONS = ['assault', 'vanguard', 'kestrel', 'ump', 'cyclone', 'machineGun', 'sentry', 'battleRifle', 'warden', 'sniper', 'oracle', 'raptor', 'bulwark'];
+export const SECONDARY_WEAPONS = ['pistol', 'sidekick', 'ember', 'akimbo1887', 'shotgun', 'scatter', 'semiShotgun', 'maul', 'grenadeLauncher', 'rpg', 'ion'];
 
 export const ATTACHMENT_SLOTS = Object.freeze([
   'optic',
@@ -183,6 +186,46 @@ export const ATTACHMENTS = Object.freeze({
   displaySignal: displayPreset('displaySignal', 'SIGNAL', 'SIGNAL', 'Double-bar cross · cyan', 'double', '#43dfea', 1.65),
   displayOrbit: displayPreset('displayOrbit', 'ORBIT', 'ORBIT', 'Four radial dots · violet', 'dots', '#d7b2ff', 2.2),
   displaySlate: displayPreset('displaySlate', 'SLATE', 'SLATE', 'Thin cross · desaturated teal', 'cross', '#b0dbd7', 1.05),
+  // These are fictional arcade loadout modules; effects and names describe
+  // Breach's own game rules rather than modifications to real equipment.
+  riftLens: Object.freeze({
+    id:'riftLens', slot:'optic', name:'RIFT LENS', short:'RIFT',
+    description:'Wider view · quicker aim · slower reload',
+    compatible:Object.freeze(['pistol','assault','ump','shotgun','semiShotgun','machineGun','battleRifle']),
+    adsFov:58, mods:Object.freeze({adsInMs:.91,reloadMs:1.10}),
+  }),
+  prismLens: Object.freeze({
+    id:'prismLens', slot:'optic', name:'PRISM LENS', short:'PRISM',
+    description:'Open 2× zoom · slower aim and movement',
+    compatible:Object.freeze(['assault','ump','machineGun','battleRifle','semiShotgun']),
+    adsFov:35, mods:Object.freeze({adsInMs:1.20}), adsMoveAdd:-.07,
+  }),
+  tempoCell: Object.freeze({
+    id:'tempoCell', slot:'magazine', name:'TEMPO CELL', short:'TEMPO',
+    description:'Faster fire · smaller mag · slower reload',
+    compatible:Object.freeze(['pistol','assault','ump','machineGun','semiShotgun']),
+    mods:Object.freeze({cooldownMs:.87,reloadMs:1.16}),
+    magAdd:Object.freeze({pistol:-2,assault:-6,ump:-6,machineGun:-12,semiShotgun:-2}),
+  }),
+  surgeCell: Object.freeze({
+    id:'surgeCell', slot:'magazine', name:'SURGE CELL', short:'SURGE',
+    description:'More damage · slower fire · smaller mag',
+    compatible:Object.freeze(['pistol','assault','ump','machineGun']),
+    mods:Object.freeze({damage:1.13,cooldownMs:1.24}),
+    magAdd:Object.freeze({pistol:-3,assault:-5,ump:-5,machineGun:-10}),
+  }),
+  relayModule: Object.freeze({
+    id:'relayModule', slot:'underbarrel', name:'RELAY MODULE', short:'RELAY',
+    description:'Quicker reload · slower aim',
+    compatible:Object.freeze(['assault','ump','machineGun','semiShotgun','shotgun','battleRifle']),
+    mods:Object.freeze({reloadMs:.84,adsInMs:1.17}),
+  }),
+  dashModule: Object.freeze({
+    id:'dashModule', slot:'underbarrel', name:'DASH MODULE', short:'DASH',
+    description:'Quicker sprint recovery · slower reload',
+    compatible:Object.freeze(['assault','ump','machineGun','semiShotgun','shotgun','battleRifle','sniper']),
+    mods:Object.freeze({sprintOutMs:.78,sprintAdsMs:.82,reloadMs:1.14}),
+  }),
   redDot: Object.freeze({
     id: 'redDot',
     slot: 'optic',
@@ -1295,6 +1338,17 @@ const LOADOUT_CLASS_PRESETS = Object.freeze([
     lethal: 'sticky',
   }),
 ]);
+// Arcade melee choices are separate from firearm inventory/ammunition.
+export const MELEE_ORDER = Object.freeze(['sword', 'commando', 'glove', 'soccerBall']);
+export const MELEE_SPECS = Object.freeze({
+  sword: Object.freeze({name:'Ninja Sword',short:'Ninja Sword',description:'Wide sweeping strike. Longer recovery.',damage:80,reach:2.45,cone:.50,cooldownMs:950,push:2,lift:0}),
+  commando: Object.freeze({name:'Commando',short:'Commando',description:'Fast, precise close-range strike.',damage:62,reach:1.9,cone:.65,cooldownMs:575,push:1,lift:0}),
+  glove: Object.freeze({name:'Punching Glove',short:'Glove',description:'Rapid punches with a small stagger.',damage:42,reach:1.65,cone:.45,cooldownMs:410,push:3.5,lift:.4}),
+  soccerBall: Object.freeze({name:'Soccer Ball',short:'Soccer Ball',description:'Dropkick launches the opponent. Less damage, longer recovery.',damage:28,reach:2.9,cone:.58,cooldownMs:1050,push:11,lift:8}),
+});
+export function normalizeMelee(value, fallback='commando') {
+  return MELEE_ORDER.includes(value) ? value : MELEE_ORDER.includes(fallback) ? fallback : 'commando';
+}
 export function normalizeLoadoutClassId(value) {
   const id = String(value || '');
   return LOADOUT_CLASS_IDS.includes(id) ? id : LOADOUT_CLASS_IDS[0];
@@ -1350,6 +1404,7 @@ export function normalizeLoadoutDefinition(
     secondaryAttachments: normalizeWeaponAttachments(secondaryWeapon, secondaryAttachmentSource),
     tactical: normalizeTactical(v.tactical ?? f.tactical),
     lethal: normalizeLethal(v.lethal ?? f.lethal),
+    melee: normalizeMelee(v.melee, f.melee),
   };
 }
 export function defaultLoadoutClasses(baseLoadout = null) {

@@ -273,6 +273,7 @@ export class AdmissionService {
       secondaryAttachments: join.secondaryAttachments,
       tactical: join.tactical,
       lethal: join.lethal,
+      melee: join.melee,
     });
     const {
       primaryWeapon: requestedPrimary,
@@ -442,6 +443,8 @@ export class AdmissionService {
       secondaryAttachments: preservedLoadout.secondaryAttachments,
       tactical: preservedLoadout.tactical,
       lethal: preservedLoadout.lethal,
+      melee: preservedLoadout.melee,
+      meleeReadyAt: Math.max(0, finiteNumber(preserved?.meleeReadyAt, 0)),
       pendingLoadout: preserved?.pendingLoadout
         ? normalizeLoadout(preserved.pendingLoadout, {
             primaryWeapon: preserved.primaryWeapon,
@@ -450,6 +453,7 @@ export class AdmissionService {
             secondaryAttachments: preserved.secondaryAttachments,
             tactical: preserved.tactical,
             lethal: preserved.lethal,
+            melee: preserved.melee,
           })
         : null,
       weapon:

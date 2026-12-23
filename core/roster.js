@@ -62,6 +62,8 @@ export function spawnedPlayerState(player, spawn, team, now, { resetStats = fals
     secondaryAttachments: active.secondaryAttachments,
     tactical: active.tactical,
     lethal: active.lethal,
+    melee: active.melee,
+    meleeReadyAt: 0,
     hp: 100,
     wastedUntil: 0,
     regenAt: 0,

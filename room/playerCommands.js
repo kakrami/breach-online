@@ -1,6 +1,8 @@
 import { PLAYER_HEIGHT } from '../world-geometry.js';
 import {
   weaponFamily,
+  normalizeMelee,
+  MELEE_SPECS,
   REPLAY_SKIP_RESPAWN_MS,
   nextFireDeadline,
   KILLSTREAK_SELECTION_COUNT,
@@ -33,7 +35,7 @@ import {
   shotLaunchPose,
 } from '../core/math.js';
 import { sendJson } from '../core/http.js';
-import { killstreakState, matchMode } from '../core/rules.js';
+import { killstreakState, matchMode, combatantsAreFriendly } from '../core/rules.js';
 import {
   safeEquipmentKind,
   safeTactical,
@@ -262,6 +264,68 @@ export class PlayerCommandsService {
       reason: 'action',
     });
     return;
+  }
+  async onMelee({socket, payload, me, meta, now, settings}) {
+    const kind = normalizeMelee(me.melee), spec = MELEE_SPECS[kind];
+    const readyAt = Math.max(finiteNumber(me.meleeReadyAt,0),finiteNumber(me.combatReadyAt,0));
+    const reject = reason => sendJson(socket,{t:'meleeAck',accepted:false,reason,readyAt});
+    if (!matchAllowsCombat(meta.match) || (meta.match.endsAt && now >= meta.match.endsAt))
+      return reject('match_inactive');
+    if (me.hp <= 0 || now < (me.wastedUntil || 0) || now < (me.abductedUntil || 0))
+      return reject('unavailable');
+    if (matchMode(meta.match)==='infection' && (payload.round !== meta.match.infectionRound || me.infected || me.infectionPending ||
+        meta.match.infectionPhase!=='active' || now < (me.infectionReadyAt||0) || now < (me.frozenUntil||0)))
+      return reject('infection_unavailable');
+    if (me.traversal || me.ladder || me.combatAction==='equipmentAim' || now < readyAt)
+      return reject('cooldown');
+    me.meleeReadyAt = now + spec.cooldownMs;
+    me.spawnProtectedUntil = 0;
+    me.combatAction = 'recover';
+    me.combatActionKind = '';
+    me.combatReadyAt = me.meleeReadyAt;
+    me.ads = false;
+    me.adsAmount = 0;
+    socket.serializeAttachment(me);
+
+    const forwardX = -Math.sin(me.yaw||0), forwardZ = -Math.cos(me.yaw||0);
+    const mode=matchMode(meta.match), candidates=[];
+    const consider=(actor,targetSocket=null)=>{
+      const id=actor?.clientId || actor?.id;
+      if(!id || id===me.clientId || actor.replaced || actor.hp<=0 ||
+          now<(actor.wastedUntil||0) || now<(actor.spawnProtectedUntil||0) || actor.godMode ||
+          combatantsAreFriendly(mode,me.clientId,me.team,id,actor.team))return;
+      const dx=actor.x-me.x,dz=actor.z-me.z,d=Math.hypot(dx,dz);
+      if(d>spec.reach || Math.abs(actor.y-me.y)>1.25 ||
+          (d>.05 && (dx*forwardX+dz*forwardZ)/d<spec.cone) ||
+          !this.room.world.serverCollision.actorHasLineOfSight(me,actor))return;
+      candidates.push({actor,targetSocket,id,d,dx,dz});
+    };
+    for(const peer of this.room.ctx.getWebSockets()) if(peer!==socket) consider(peer.deserializeAttachment(),peer);
+    for(const bot of this.room.bots) consider(bot);
+    candidates.sort((a,b)=>a.d-b.d);
+    const victim = candidates[0];
+    let hit=false;
+    if(victim){
+      const norm=Math.max(.05,victim.d), knockback={x:victim.d>.05?victim.dx/norm*spec.push:forwardX*spec.push,
+        y:spec.lift,z:victim.d>.05?victim.dz/norm*spec.push:forwardZ*spec.push};
+      const hitMeta={source:{x:me.x,y:me.y+1,z:me.z},sourceTeam:me.team,distance:victim.d};
+      const {actor,targetSocket}=victim;
+      hit=targetSocket
+        ? this.room.damage.damageHuman(targetSocket,actor,me.clientId,spec.damage,kind,knockback,now,'',settings,hitMeta)
+        : this.room.damage.damageBot(actor,me.clientId,spec.damage,kind,knockback,now,'',settings,hitMeta);
+      if(hit && !targetSocket && actor.hp>0 && mode!=='infection'){
+        actor.traversal=null;actor.ladder=null;
+        actor.quakeVelocityX=clamp(finiteNumber(actor.quakeVelocityX,0)+knockback.x,-12,12);
+        actor.quakeVelocityZ=clamp(finiteNumber(actor.quakeVelocityZ,0)+knockback.z,-12,12);
+        if(knockback.y>0){
+          actor.botAirborne=true;
+          actor.serverGrounded=false;
+          actor.verticalVelocity=Math.max(finiteNumber(actor.verticalVelocity,0),knockback.y);
+        }
+      }
+    }
+    this.room.replication.broadcast({t:'meleeAttack',id:me.clientId,kind,at:now,recoveryUntil:me.meleeReadyAt,hit:!!hit,target:hit?victim.id:''});
+    sendJson(socket,{t:'meleeAck',accepted:true,kind,readyAt:me.meleeReadyAt,hit:!!hit});
   }
   async onFire({ socket, payload, me, meta, now, settings }) {
     const shotSeq = Number.isSafeInteger(payload.shotSeq) && payload.shotSeq > 0 ? payload.shotSeq : undefined;
@@ -786,6 +850,7 @@ export class PlayerCommandsService {
       me.secondaryAttachments = next.secondaryAttachments;
       me.tactical = next.tactical;
       me.lethal = next.lethal;
+      me.melee = next.melee;
       me.pendingLoadout = null;
       me.weapon = next.primaryWeapon;
       me.ammo = freshAmmo(me);

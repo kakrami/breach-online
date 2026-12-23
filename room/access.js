@@ -54,6 +54,7 @@ export class AccessService {
               : [
                     'equipmentAction',
                     'throw',
+                    'melee',
                     'reload',
                     'weapon',
                     'loadout',
@@ -188,6 +189,7 @@ export class AccessService {
       secondaryAttachments: body?.secondaryAttachments,
       tactical: body?.tactical,
       lethal: body?.lethal,
+      melee: body?.melee,
     });
     const { primaryWeapon, secondaryWeapon, primaryAttachments, secondaryAttachments, tactical, lethal } =
       baseLoadout;

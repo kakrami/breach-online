@@ -1,6 +1,7 @@
 import { infectionCash, infectionPublicState } from '../infection-rules.js';
 import {
   SECONDARY_WEAPONS,
+  normalizeMelee,
   normalizeWeaponAttachments,
   normalizeLoadoutClassId,
   normalizeLoadoutClasses,
@@ -67,6 +68,8 @@ export function publicPlayer(attachment) {
     ),
     tactical: safeTactical(attachment.tactical),
     lethal: safeLethal(attachment.lethal),
+    melee: normalizeMelee(attachment.melee),
+    meleeReadyAt: attachment.meleeReadyAt || 0,
     activeClassId: normalizeLoadoutClassId(attachment.activeClassId),
     pendingClassId: attachment.pendingClassId ? normalizeLoadoutClassId(attachment.pendingClassId) : '',
     pendingLoadout: attachment.pendingLoadout
@@ -77,6 +80,7 @@ export function publicPlayer(attachment) {
           secondaryAttachments: attachment.secondaryAttachments,
           tactical: attachment.tactical,
           lethal: attachment.lethal,
+          melee: attachment.melee,
         })
       : null,
     pendingTeam: attachment.pendingTeam ? normalizeTeam(attachment.pendingTeam) : '',
@@ -214,6 +218,8 @@ export function sendLoadout(socket, me, extra = {}) {
       ),
       tactical: safeTactical(me.tactical),
       lethal: safeLethal(me.lethal),
+      melee: normalizeMelee(me.melee),
+      meleeReadyAt: me.meleeReadyAt || 0,
       pendingLoadout: me.pendingLoadout ? normalizeLoadout(me.pendingLoadout, base) : null,
       ammo: me.ammo,
       equipment: me.equipment,

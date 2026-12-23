@@ -6,6 +6,7 @@ import {
   normalizeKillstreakSelection,
   DEFAULT_WORLD_SETTINGS,
   gameModeSpec,
+  MELEE_ORDER,
 } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
 import { MATCH_STATUS, matchAllowsCombat } from '../gameplay-phase.js';
@@ -424,6 +425,7 @@ export class DamageService {
         'lightning',
         'asteroids',
         'solarnuke',
+        ...MELEE_ORDER,
       ].includes(weapon)
         ? weapon
         : safeWeapon(weapon),
