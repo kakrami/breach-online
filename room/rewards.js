@@ -379,7 +379,7 @@ export class RewardsService {
     weapon,
     now,
     settings,
-    { lineOfSight = true } = {},
+    { lineOfSight = true, cinematic=null } = {},
   ) {
     for (const entry of this.killstreakEnemies(ownerId, ownerTeam, now)) {
       const actor = entry.actor,
@@ -404,6 +404,7 @@ export class RewardsService {
         this.room.damage.damageBot(actor, ownerId, damage, weapon, knockback, now, '', settings, {
           distance: d,
           blast: true,
+          cinematic,
           source: {
             x,
             y,
@@ -414,6 +415,7 @@ export class RewardsService {
         this.room.damage.damageHuman(entry.socket, actor, ownerId, damage, weapon, knockback, now, '', settings, {
           distance: d,
           blast: true,
+          cinematic,
           source: {
             x,
             y,
@@ -483,7 +485,8 @@ export class RewardsService {
         actor.abductedBy = '';
         if (entry.socket) entry.socket.serializeAttachment(actor);
         const knockback = { x: 0, z: 0, y: 0 },
-          metadata = { distance: 0, source: null, sourceTeam: effect.ownerTeam };
+          metadata = { distance: 0, source: null, sourceTeam: effect.ownerTeam,
+            cinematic:{kind:'ufo',id:effect.id,targetId:abduction.targetId,x:actor.x,y:actor.y,z:actor.z,startAt:abduction.startAt,killAt:abduction.killAt} };
         captured = !!(entry.isBot
           ? this.room.damage.damageBot(actor, effect.ownerId, 999, 'ufo', knockback, now, '', settings, metadata)
           : this.room.damage.damageHuman(entry.socket, actor, effect.ownerId, 999, 'ufo', knockback, now, '', settings, metadata));
@@ -546,7 +549,7 @@ export class RewardsService {
         : structure.z + (Math.random() - 0.5) * halfD * 1.5,
       y = structureRoofY(this.room.world, structure) + 0.12,
       radius = 6.6;
-    this.room.replication.broadcast({
+    const strike = {
       t: 'killstreakFx',
       phase: 'lightningStrike',
       kind: 'lightning',
@@ -563,7 +566,8 @@ export class RewardsService {
       structureD: structure.d,
       structureRoofY: y,
       structureKind: structure.streakStructure || 'structure',
-    });
+    };
+    this.room.replication.broadcast(strike);
     for (const entry of this.killstreakEnemies(effect.ownerId, effect.ownerTeam, now)) {
       const actor = entry.actor,
         boltD = Math.hypot(finiteNumber(actor.x, 0) - x, finiteNumber(actor.z, 0) - z),
@@ -584,6 +588,7 @@ export class RewardsService {
         this.room.damage.damageBot(actor, effect.ownerId, damage, 'lightning', knockback, now, '', settings, {
           distance: d,
           blast: true,
+          cinematic:strike,
           source: {
             x,
             y,
@@ -604,6 +609,7 @@ export class RewardsService {
           {
             distance: d,
             blast: true,
+          cinematic:strike,
             source: {
               x,
               y,
@@ -662,6 +668,7 @@ export class RewardsService {
         settings,
         {
           lineOfSight: true,
+          cinematic:{kind:'asteroids',id:effect.id,impactIndex:impact.index,x:impact.x,y,z:impact.z,radius,warnAt:impact.warnAt,impactAt:impact.impactAt},
         },
       );
       this.room.spawns.noteExplosion(
@@ -741,6 +748,7 @@ export class RewardsService {
         this.room.damage.damageBot(actor, effect.ownerId, 999, 'solarnuke', knockback, now, '', settings, {
           distance: 0,
           blast: true,
+          cinematic:{kind:'solarnuke',id:effect.id,x:0,y:this.room.world.geometry.worldSupportHeight(0,0,1000,false),z:0,startedAt:effect.startedAt,blastAt:effect.blastAt},
           source: null,
         });
       else
@@ -757,6 +765,7 @@ export class RewardsService {
           {
             distance: 0,
             blast: true,
+          cinematic:{kind:'solarnuke',id:effect.id,x:0,y:this.room.world.geometry.worldSupportHeight(0,0,1000,false),z:0,startedAt:effect.startedAt,blastAt:effect.blastAt},
             source: null,
           },
         );

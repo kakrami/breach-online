@@ -253,6 +253,7 @@ export class DamageService {
           headshot,
           distance,
           shotAt: this.room.bullets?.get(bulletId)?.born,
+          cinematic: weapon==='soccerBall'?{kind:weapon,points:this.room.bullets?.get(bulletId)?.replayPoints}:hitMeta.cinematic,
           multiKill: killAward.multiKill,
           finalKill: killAward.finalKill,
         }),
@@ -363,6 +364,7 @@ export class DamageService {
           headshot,
           distance,
           shotAt: this.room.bullets?.get(bulletId)?.born,
+          cinematic: weapon==='soccerBall'?{kind:weapon,points:this.room.bullets?.get(bulletId)?.replayPoints}:hitMeta.cinematic,
           multiKill: killAward.multiKill,
           finalKill: killAward.finalKill,
         }),
@@ -413,6 +415,7 @@ export class DamageService {
     return {
       t: 'kill',
       shotAt: meta.shotAt,
+      ...(meta.cinematic?{cinematic:meta.cinematic}:{}),
       at: now,
       weapon: [
         'claw',

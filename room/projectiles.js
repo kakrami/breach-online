@@ -55,6 +55,7 @@ export class ProjectilesService {
       bullet = {
         id,
         soccerPath:soccerPath?.map(p=>p.slice()),soccerTargetId,
+        replayPoints:safe==='soccerBall'?[[bornAt,x,y,z]]:null,
         ownerId,
         ownerTeam: normalizeTeam(ownerTeam),
         infectionSource: !!infectionSource,
@@ -302,6 +303,7 @@ export class ProjectilesService {
             bullet.y = segmentEndY;
             bullet.z = segmentEndZ;
             bullet.traveledDistance += segmentDistance;
+            if(soccer)bullet.replayPoints.push([segmentAt,bullet.x,bullet.y,bullet.z]);
             segmentDone = true;
             break;
           }
@@ -310,6 +312,7 @@ export class ProjectilesService {
           bullet.y = previousY + (segmentEndY - previousY) * impactT;
           bullet.z = previousZ + (segmentEndZ - previousZ) * impactT;
           bullet.traveledDistance += segmentDistance * impactT;
+          if(soccer)bullet.replayPoints.push([segmentAt-step*1000*(1-impactT),bullet.x,bullet.y,bullet.z]);
           const target = nearest.target,
             targetId = target.clientId || target.id;
           if (bullet.explosionRadius > 0) {
