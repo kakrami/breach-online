@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.46';
-export const BUILD_ID = '20261223T182721Z';
+export const APP_VERSION = '4.14.47';
+export const BUILD_ID = '20261223T182950Z';
 export const PROTOCOL_VERSION = 125;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
