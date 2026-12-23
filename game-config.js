@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.51';
-export const BUILD_ID = '20261223T204000Z';
+export const APP_VERSION = '4.14.52';
+export const BUILD_ID = '20261223T204130Z';
 export const PROTOCOL_VERSION = 126;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -604,8 +604,7 @@ export function normalizeWeaponAttachments(weapon, value = {}) {
       spec = ATTACHMENTS[id];
     out[slot] = spec && spec.slot === slot && (spec.compatible.includes(safe) || spec.compatible.includes(weaponFamily(safe))) ? id : '';
   }
-  if(safe==='soccerBall'&&!out.foot)out.foot='messiFoot';
-  else if(safe!=='soccerBall')delete out.foot;
+  if(safe!=='soccerBall')delete out.foot;
   return out;
 }
 export function attachmentIdsForWeapon(weapon, value = {}) {

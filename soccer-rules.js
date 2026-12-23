@@ -4,7 +4,8 @@ export const SOCCER_STYLES=Object.freeze({
   messiFoot:Object.freeze({range:24,speed:25,recovery:1900,corner:2.3,lockAngle:23,breakCover:false}),
   cristianoFoot:Object.freeze({range:55,speed:44,recovery:2100,corner:0,lockAngle:15,breakCover:true}),
 });
-export const soccerStyle=(attachments={})=>SOCCER_STYLES[attachments.foot]||SOCCER_STYLES.messiFoot;
+const DEFAULT_STYLE=Object.freeze({range:24,speed:25,recovery:1900,corner:0,lockAngle:15,breakCover:false});
+export const soccerStyle=(attachments={})=>SOCCER_STYLES[attachments.foot]||DEFAULT_STYLE;
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],len=v=>Math.hypot(...v),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
 const clear=(collision,a,b,style)=>style.breakCover && collision.segmentFirstSolidSoccerT
   ?collision.segmentFirstSolidSoccerT(...a,...b,.14)==null
