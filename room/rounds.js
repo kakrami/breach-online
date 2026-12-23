@@ -5,6 +5,7 @@ import {
   gameModeSpec,
   MATCH_WARMUP_MS,
   MATCH_END_MS,
+  FINAL_REPLAY_MATCH_END_MS,
 } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
 import { defaultMatchState, publicMatchState } from '../match-model.js';
@@ -82,7 +83,7 @@ export class RoundsService {
     Object.assign(match, {
       status: MATCH_STATUS.ENDED,
       endedAt: now,
-      restartAt: now + MATCH_END_MS,
+      restartAt: now + (reason === 'score' ? FINAL_REPLAY_MATCH_END_MS : MATCH_END_MS),
       winner: ['blue', 'red', 'draw'].includes(result.winner) ? result.winner : '',
       winnerId: safeClientId(result.winnerId || ''),
       winnerName: String(result.winnerName || '').slice(0, 24),

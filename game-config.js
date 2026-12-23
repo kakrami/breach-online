@@ -1,5 +1,5 @@
-export const APP_VERSION = '4.14.30';
-export const BUILD_ID = '20261223T055750Z';
+export const APP_VERSION = '4.14.31';
+export const BUILD_ID = '20261223T083323Z';
 export const PROTOCOL_VERSION = 122;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -11,6 +11,7 @@ export const MAX_ACTIVE_ZOMBIES = 8;
 // reserves the death window and marks the score-limit final kill.
 export const REPLAY_PRE_MS = 3800;
 export const REPLAY_POST_MS = 2000;
+export const REPLAY_KILLCAM_POST_MS = 2400;
 // CoD-style replay pacing: regular killcams stay real-time; only the final
 // winning kill gets a short impact-focused slow-motion beat.
 export const REPLAY_FINAL_SLOW_PRE_MS = 500;
@@ -1431,6 +1432,8 @@ export function zombieWaveSpec(wave, players = 1) {
 }
 export const MATCH_WARMUP_MS = 4000;
 export const MATCH_END_MS = 7000;
+// A score-ending final replay needs capture time + playback + visible standings.
+export const FINAL_REPLAY_MATCH_END_MS = 13000;
 
 export const GAME_MOD_ORDER = Object.freeze(['normal']);
 export const GAME_MODS = Object.freeze({
