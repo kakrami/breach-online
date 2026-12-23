@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.53';
-export const BUILD_ID = '20261223T204818Z';
+export const APP_VERSION = '4.14.54';
+export const BUILD_ID = '20261223T205600Z';
 export const PROTOCOL_VERSION = 126;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -180,8 +180,8 @@ const displayPreset = (id, name, short, description, shape, color, weight) => Ob
   display: Object.freeze({ shape, color, weight }),
 });
 export const ATTACHMENTS = Object.freeze({
-  messiFoot:Object.freeze({id:'messiFoot',slot:'foot',name:"MESSI'S LEFT FOOT",short:'10 · LEFT',description:'Wide target cone · curves around nearby edges · close to medium range',compatible:Object.freeze(['soccerBall'])}),
-  cristianoFoot:Object.freeze({id:'cristianoFoot',slot:'foot',name:"CRISTIANO'S RIGHT FOOT",short:'7 · RIGHT',description:'Power kick · all ranges · breaks through destructible cover',compatible:Object.freeze(['soccerBall']),mods:Object.freeze({bulletSpeed:1.76,reloadMs:1.1053,cooldownMs:1.1053,falloffEnd:55/24})}),
+  messiFoot:Object.freeze({id:'messiFoot',slot:'foot',name:"MESSI'S LEFT FOOT",short:'10 · LEFT',description:'Wide target cone · curves around nearby edges · close to medium range',compatible:Object.freeze(['soccerBall']),mods:Object.freeze({bulletSpeed:36/34})}),
+  cristianoFoot:Object.freeze({id:'cristianoFoot',slot:'foot',name:"CRISTIANO'S RIGHT FOOT",short:'7 · RIGHT',description:'Power kick · all ranges · breaks through destructible cover',compatible:Object.freeze(['soccerBall']),mods:Object.freeze({bulletSpeed:60/34,reloadMs:1.1053,cooldownMs:1.1053,falloffEnd:55/24})}),
   displayHalo: displayPreset('displayHalo', 'HALO', 'HALO', 'Open segmented ring · clear center', 'ring', '#6de9f4', 1.7),
   displayCompass: displayPreset('displayCompass', 'COMPASS', 'COMPASS', 'Diagonal ticks · white', 'diagonal', '#ffffff', 1.65),
   displayFrame: displayPreset('displayFrame', 'FRAME', 'FRAME', 'Corner brackets · amber', 'bracket', '#ffc56c', 1.7),
@@ -680,7 +680,7 @@ export function attachmentSoundScale(weapon, attachments = {}) {
   return Math.max(0.2, Math.min(1, scale));
 }
 export const WEAPON_SPECS = {
-  soccerBall:{name:'SOCCER BALL',short:'BALL',type:'ARCADE PRIMARY',mag:1,damage:100,playerPenetrationRetention:0,reloadMs:1900,cooldownMs:1900,bulletSpeed:25,lifetimeMs:3500,adsFov:70,adsInMs:100,adsOutMs:100,adsMoveSpeedScale:1,sprintOutMs:150,sprintAdsMs:100,pellets:1,headshotMultiplier:1,headshotMinDamage:100,falloffStart:24,falloffEnd:24,minDamageScale:1,recoilPitch:0,recoilYaw:0,firstShotRecoilScale:0,recoilMaxPitch:0,recoilRecovery:16,recoilRecoveryDelayMs:0,projectileRadius:.14},
+  soccerBall:{name:'SOCCER BALL',short:'BALL',type:'ARCADE PRIMARY',mag:1,damage:100,playerPenetrationRetention:0,reloadMs:1900,cooldownMs:1900,bulletSpeed:34,lifetimeMs:3500,adsFov:70,adsInMs:100,adsOutMs:100,adsMoveSpeedScale:1,sprintOutMs:150,sprintAdsMs:100,pellets:1,headshotMultiplier:1,headshotMinDamage:100,falloffStart:24,falloffEnd:24,minDamageScale:1,recoilPitch:0,recoilYaw:0,firstShotRecoilScale:0,recoilMaxPitch:0,recoilRecovery:16,recoilRecoveryDelayMs:0,projectileRadius:.14},
   // Combat baseline: fast close-range lethality with clear handling/range roles.
   // adsInMs/adsOutMs drive the actual ADS transition and adsMoveSpeedScale is
   // enforced by both client prediction and server movement validation.

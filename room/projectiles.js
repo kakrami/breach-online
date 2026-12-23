@@ -1,4 +1,4 @@
-import {soccerStyle,soccerDirection} from '../soccer-rules.js';
+import {soccerStyle,soccerDirection,soccerRefreshPath} from '../soccer-rules.js';
 import { damageDetailsAlong } from './mapDetails.js';
 import { bossWeakpointActive, BOSS_WEAKPOINT } from '../moon-boss-rules.js';
 import {
@@ -149,9 +149,17 @@ export class ProjectilesService {
       bullet.lastAt = targetAt;
       let ended = false;
       const speed = Math.max(1, Math.hypot(bullet.vx, bullet.vy, bullet.vz));
+      const soccer=bullet.weapon==='soccerBall'?soccerStyle(bullet.attachments):null;
       const maxStepSeconds = BULLET_MAX_SEGMENT_DISTANCE / speed;
+      if (soccer && bullet.soccerTargetId && bullet.soccerPath?.length) {
+        const actor=humans.find(h=>h.player.clientId===bullet.soccerTargetId)?.player ||
+          this.room.bots.find(b=>b.id===bullet.soccerTargetId);
+        if (actor && now>=(actor.spawnProtectedUntil||0) && now>=(actor.wastedUntil||0) &&
+          !actor.godMode && !combatantsAreFriendly(matchMode(this.room.metaCache?.match),
+            bullet.ownerId,bullet.ownerTeam,bullet.soccerTargetId,actor.team))
+          bullet.soccerPath=soccerRefreshPath([bullet.x,bullet.y,bullet.z],bullet.soccerPath,actor,this.room.world.serverCollision,soccer,[bullet.launchSource.x,bullet.launchSource.y,bullet.launchSource.z]);
+      }
       while (remaining > 1e-8 && !ended) {
-        const soccer=bullet.weapon==='soccerBall'?soccerStyle(bullet.attachments):null;
         if(soccer && bullet.traveledDistance>=soccer.range+soccer.corner*2){this.endBullet(id,'expired');ended=true;break;}
         const motion=soccerDirection([bullet.x,bullet.y,bullet.z],bullet.soccerPath,speed);
         if(motion)[bullet.vx,bullet.vy,bullet.vz]=motion.velocity;
@@ -203,7 +211,7 @@ export class ProjectilesService {
           let nearest = null;
           const consider = (kind, target, socket = null) => {
             const collisionTarget = {
-                ...this.room.history.combatPoseAt(target, segmentAt - finiteNumber(bullet.targetRewindMs, 0)),
+                ...this.room.history.combatPoseAt(target, soccer ? segmentAt : segmentAt - finiteNumber(bullet.targetRewindMs, 0)),
                 weakpointActive: bossWeakpointActive(target, segmentAt),
               },
               hit = this.room.world.serverCollision.projectileSegmentHitZone(
