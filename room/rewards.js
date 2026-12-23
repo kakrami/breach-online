@@ -1,4 +1,4 @@
-import { KILLSTREAK_SPECS, normalizeKillstreak, RECON_DURATION_MS, SUPPLY_FLIGHT_MS, SUPPLY_CLAIM_RADIUS } from '../game-config.js';
+import { KILLSTREAK_SPECS, normalizeKillstreak, RECON_DURATION_MS, SUPPLY_FLIGHT_MS, SUPPLY_CLAIM_RADIUS, SUPPLY_HOLD_MS } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
 import {
   matchMode,
@@ -120,18 +120,15 @@ export class RewardsService {
   resupplySnapshot(player, now = Date.now()) {
     const match = this.room.metaCache?.match;
     if (!player?.clientId || player.replaced || match?.status !== 'active') return [];
-    const mode = matchMode(match);
     return this.room.killstreakEffects.filter(effect =>
       effect.kind === 'resupply' && !effect.claimed && now < effect.endsAt &&
-      effect.session === match.sessionId && effect.wave === (match.wave || 0) &&
-      (effect.ownerId === player.clientId ||
-        combatantsAreFriendly(mode, effect.ownerId, effect.ownerTeam, player.clientId, player.team)),
+      effect.session === match.sessionId && effect.wave === (match.wave || 0),
     ).map(effect => ({
       t: 'killstreakFx', phase: 'start', kind: 'resupply', id: effect.id,
       ownerId: effect.ownerId, ownerTeam: effect.ownerTeam,
       x: effect.x, y: effect.y, z: effect.z, radius: effect.radius,
       startedAt: effect.startedAt, endsAt: effect.endsAt,
-      landedAt: effect.landedAt, claimedLocally: false, quiet: true,
+      landedAt: effect.landedAt, beaconFrom:effect.beaconFrom,beaconAt:effect.beaconAt, claimedLocally: false, quiet: true,
     }));
   }
   activateKillstreak(socket, player, kind, now, target = {}) {
@@ -152,7 +149,7 @@ export class RewardsService {
     let drop = null;
     if (id === 'resupply') {
       if (player.killstreakBonus || this.room.killstreakEffects.some(e=>e.kind==='resupply'&&e.ownerId===player.clientId&&now<e.endsAt)) return false;
-      drop = this.supplyLanding(player);
+      drop = this.supplyLanding(player,true);
       if (!drop) return false;
     }
     const mapLimit = Math.max(
@@ -210,9 +207,12 @@ export class RewardsService {
         session: this.room.metaCache?.match?.sessionId,
         wave: this.room.metaCache?.match?.wave || 0,
         radius: SUPPLY_CLAIM_RADIUS,
-        landedAt: now + SUPPLY_FLIGHT_MS,
+        landedAt: now + SUPPLY_FLIGHT_MS + 650,
+        beaconFrom: {x:finiteNumber(player.x,0),y:finiteNumber(player.y,0)+1.4,z:finiteNumber(player.z,0)},
+        beaconAt: now+650,
         endsAt: now + RESUPPLY_DURATION_MS,
         nextAt: now,
+        claims: new Map(),
       };
       this.room.killstreakEffects.push(effect);
     } else if (id === 'ufo')
@@ -301,41 +301,80 @@ export class RewardsService {
       startedAt: now,
       endsAt: activeEffect.endsAt,
       landedAt: finiteNumber(activeEffect.landedAt, 0),
+      beaconFrom:activeEffect.beaconFrom,beaconAt:activeEffect.beaconAt,
       blastAt: finiteNumber(activeEffect.blastAt, 0),
       seed: Math.floor(finiteNumber(activeEffect.seed, 0)),
     });
     return true;
   }
-  supplyLanding(player) {
+  supplyLanding(player, throwBeacon=false) {
     const g = this.room.world.geometry, c = this.room.world.serverCollision;
     const px = finiteNumber(player.x,0), pz = finiteNumber(player.z,0), py = finiteNumber(player.y,0);
     const limit = Math.max(8,finiteNumber(g.ARENA_LIMIT,100));
-    for (const r of [0,3,6,10,16,24]) {
+    const yaw=finiteNumber(player.yaw,0);
+    for (const r of (throwBeacon?[10,6,3,0,16,24]:[0,3,6,10,16,24])) {
       for(let i=0;i<(r ? 12 : 1);i++){
-        const a = i*Math.PI/6;
+        const a = -yaw-Math.PI/2+i*Math.PI/6;
         const x = px+Math.cos(a)*r, z=pz+Math.sin(a)*r;
         if(Math.max(Math.abs(x),Math.abs(z))>limit-1.2)continue;
         const y = g.worldSupportHeight?.(x,z,py,false,.25) ?? py;
         if(!Number.isFinite(y)||Math.abs(y-py)>4)continue;
         if(this.room.world.worldCollision?.worldBlockedAt(x,z,y,1.7,.5))continue;
         if(c?.segmentFirstWorldOcclusionT(x,y+.85,z,x,y+45,z)!=null)continue;
+        if(throwBeacon){
+          let last=[px,py+1.4,pz], clear=true;
+          for(let j=1;j<=8;j++){
+            const t=j/8, pt=[px+(x-px)*t,py+1.4+(y+.12-py-1.4)*t+Math.sin(Math.PI*t)*2.2,pz+(z-pz)*t];
+            if(c?.segmentFirstWorldOcclusionT(...last,...pt)!=null){clear=false;break;}
+            last=pt;
+          }
+          // Indoors, a safe visible path may not exist; do not waste streak.
+          if(!clear)continue;
+        }
         return {x,y,z};
       }
     }
     return null;
   }
+  supplyClaimEligible(effect, actor, now) {
+    const match=this.room.metaCache?.match;
+    return !!actor?.clientId && !actor.replaced && actor.hp>0 && !actor.killstreakBonus &&
+      !effect.claimed && now>=effect.landedAt && now<effect.endsAt &&
+      match?.status==='active' && match.sessionId===effect.session && (match.wave||0)===effect.wave &&
+      now>=finiteNumber(actor.wastedUntil,0) && now>=finiteNumber(actor.abductedUntil,0) &&
+      Math.hypot(actor.x-effect.x,actor.z-effect.z)<=effect.radius && Math.abs(actor.y-effect.y)<=1.4 &&
+      this.room.world.serverCollision?.segmentFirstWorldOcclusionT(actor.x,actor.y+.8,actor.z,effect.x,effect.y+.8,effect.z)==null;
+  }
+  supplyInteract(socket, actor, payload, now) {
+    const effect=this.room.killstreakEffects.find(e=>e.kind==='resupply'&&e.id===String(payload.id||''));
+    if(!effect)return false;
+    const id=actor.clientId;
+    if(payload.held!==true){effect.claims.delete(id);return true;}
+    if(!this.supplyClaimEligible(effect,actor,now)){effect.claims.delete(id);return false;}
+    const old=effect.claims.get(id);
+    if(!old||now-old.last>650||old.hp!==actor.hp||old.socket!==socket)effect.claims.set(id,{start:now,last:now,hp:actor.hp,socket});
+    else old.last=now;
+    return true;
+  }
   applyResupply(effect, now) {
     if (effect.claimed || now >= effect.endsAt || now < effect.landedAt || now < effect.nextAt) return;
-    effect.nextAt = now + 120;
-    const match = this.room.metaCache?.match;
-    if (match?.sessionId !== effect.session || (match?.wave || 0) !== effect.wave) return;
-    const owner = this.mutableCombatant(effect.ownerId);
-    if (!owner?.socket) return;
-    const {actor,socket}=owner;
-    if(actor.hp<=0 || actor.killstreakBonus || now<finiteNumber(actor.wastedUntil,0) ||
-      now<finiteNumber(actor.abductedUntil,0) || normalizeTeam(actor.team)!==effect.ownerTeam ||
-      Math.hypot(actor.x-effect.x,actor.z-effect.z)>effect.radius || Math.abs(actor.y-effect.y)>1.4) return;
-    if(this.room.world.serverCollision?.segmentFirstWorldOcclusionT(actor.x,actor.y+.8,actor.z,effect.x,effect.y+.8,effect.z)!=null)return;
+    effect.nextAt=now+100;
+    const contenders=[];
+    for(const [id,claim] of effect.claims){
+      const entry=this.mutableCombatant(id);
+      if(!entry?.socket || entry.socket!==claim.socket || now-claim.last>650 ||
+        claim.hp!==entry.actor.hp || !this.supplyClaimEligible(effect,entry.actor,now)){
+        effect.claims.delete(id);
+        sendJson(claim.socket,{t:'killstreakFx',kind:'resupply',phase:'progress',id:effect.id,progress:0});
+        continue;
+      }
+      const progress=Math.min(1,(now-claim.start)/SUPPLY_HOLD_MS);
+      sendJson(entry.socket,{t:'killstreakFx',kind:'resupply',phase:'progress',id:effect.id,progress});
+      if(progress>=1)contenders.push({entry,claim});
+    }
+    contenders.sort((a,b)=>a.claim.start-b.claim.start);
+    if(!contenders.length)return;
+    const {actor,socket}=contenders[0].entry;
     const reward=supplyReward(normalizeKillstreakList(actor.killstreakAvailable,{unique:true}));
     if(!reward)return;
     actor.killstreakBonus=reward;
@@ -343,6 +382,7 @@ export class RewardsService {
     this.sendKillstreakState(socket,actor);
     sendJson(socket,{t:'killstreakFx',kind:'resupply',phase:'receipt',id:effect.id,ownerId:effect.ownerId,ownerTeam:effect.ownerTeam,reward});
     effect.claimed=true;
+    effect.claims.clear();
     effect.endsAt=Math.max(now+300,effect.landedAt+1350);
     this.room.replication.broadcast({t:'killstreakFx',kind:'resupply',phase:'claimed',id:effect.id,ownerId:effect.ownerId,ownerTeam:effect.ownerTeam,endsAt:effect.endsAt});
   }

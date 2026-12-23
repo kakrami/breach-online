@@ -217,6 +217,10 @@ export class MessagesService {
         now,
       });
     }
+    if (payload.t === 'supplyInteract') {
+      this.room.rewards.supplyInteract(socket,me,payload,now);
+      return;
+    }
     if (payload.t === 'killstreak') {
       return this.room.playerCommands.onKillstreak({
         socket,
