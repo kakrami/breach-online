@@ -146,6 +146,8 @@ export class RoundsService {
     };
     meta.match.cheatsUsed =
       mode !== 'infection' && this.room.liveSockets().some((socket) => socket.deserializeAttachment()?.godMode);
+    meta.detailSession = meta.match.sessionId;
+    meta.detailState = {};
     this.room.bullets.clear();
     this.room.throwables.clear();
     this.room.smokeClouds.clear();
@@ -270,6 +272,8 @@ export class RoundsService {
       minimapRevealAll: !!old.minimapRevealAll,
       minimapDirectional: !!old.minimapDirectional,
     };
+    meta.detailSession = meta.match.sessionId;
+    meta.detailState = {};
     this.room.bullets.clear();
     this.room.throwables.clear();
     this.room.smokeClouds.clear();

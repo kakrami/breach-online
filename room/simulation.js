@@ -1,3 +1,4 @@
+import { touchDetails } from './mapDetails.js';
 import { modMovement, gameModeSpec } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
 import { matchAllowsMovement, matchAllowsCombat, matchAllowsRespawn } from '../gameplay-phase.js';
@@ -57,7 +58,14 @@ export class SimulationService {
     try {
       while (this.room.simAccumulatorMs + 1e-6 >= SIM_FIXED_STEP_MS && fixedSteps < maxFixedSteps) {
         simAt += SIM_FIXED_STEP_MS;
-        if (matchAllowsMovement(match)) this.room.botLogic.stepBots(simAt, fixedSeconds, settings, meta);
+        if (matchAllowsMovement(match)) {
+          const previous=this.room.bots.map(b=>({x:b.x,y:b.y,z:b.z}));
+          this.room.botLogic.stepBots(simAt,fixedSeconds,settings,meta);
+          for(const [i,b] of this.room.bots.entries()){
+            const p=previous[i];
+            if(p&&Math.hypot(b.x-p.x,b.y-p.y,b.z-p.z)<2) touchDetails(this.room,b,p,b);
+          }
+        }
         this.room.simAccumulatorMs -= SIM_FIXED_STEP_MS;
         fixedSteps += 1;
       }

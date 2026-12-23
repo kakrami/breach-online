@@ -1,3 +1,4 @@
+import { breakDetailsNear } from './mapDetails.js';
 import { PLAYER_HEIGHT } from '../world-geometry.js';
 import {
   CROUCH_HEIGHT,
@@ -463,6 +464,7 @@ export class EffectsService {
       radius = frag ? FRAG_RADIUS : STICKY_RADIUS,
       maxDamage = frag ? FRAG_MAX_DAMAGE : STICKY_MAX_DAMAGE,
       weapon = frag ? 'frag' : 'sticky';
+    breakDetailsNear(this.room,g,radius);
     for (const socket of this.room.ctx.getWebSockets()) {
       const p = socket.deserializeAttachment() || {};
       if (!p.clientId || p.replaced || p.hp <= 0) continue;
@@ -574,6 +576,7 @@ export class EffectsService {
     const radius = Math.max(0.1, finiteNumber(bullet.explosionRadius, 0)),
       maxDamage = Math.max(1, finiteNumber(bullet.explosionDamage, 0));
     if (radius <= 0.1) return;
+    breakDetailsNear(this.room,bullet,radius);
     const apply = (target, socket = null, isBot = false) => {
       if (!target || target.hp <= 0) return;
       const targetId = target.clientId || target.id,

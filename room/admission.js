@@ -546,6 +546,7 @@ export class AdmissionService {
     const currentPlayers = liveMembers.map(({ attachment: a }) => publicPlayer(a));
     sendJson(server, {
       t: 'welcome',
+      detailState: meta.detailSession === meta.match.sessionId ? meta.detailState || {} : {},
       movementReceipts: true,
       movementSync: true,
       resume: matchAllowsLobbyEdits(meta.match) ? 'lobby' : resume,

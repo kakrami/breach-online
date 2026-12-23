@@ -1,3 +1,4 @@
+import { damageDetailsAlong } from './mapDetails.js';
 import { bossWeakpointActive, BOSS_WEAKPOINT } from '../moon-boss-rules.js';
 import {
   normalizeWeaponAttachments,
@@ -250,6 +251,11 @@ export class ProjectilesService {
             consider('bot', bot);
           }
           const targetFirst = nearest && (worldT == null || nearest.hit.t < worldT - 1e-6);
+          // Optional fragile scenery is traversable and does not change cover or damage.
+          // A projectile only breaks details reached before the first solid/actor hit.
+          damageDetailsAlong(this.room,bullet,
+            [previousX,previousY,previousZ],[segmentEndX,segmentEndY,segmentEndZ],
+            targetFirst ? nearest.hit.t : (worldT ?? 1));
           if (!targetFirst) {
             if (worldT != null) {
               bullet.x = previousX + (segmentEndX - previousX) * worldT;

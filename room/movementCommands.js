@@ -1,3 +1,4 @@
+import { touchDetails } from './mapDetails.js';
 import { PLAYER_HEIGHT, PLAYER_RADIUS } from '../world-geometry.js';
 import { CROUCH_HEIGHT } from '../game-config.js';
 import { matchAllowsMovement } from '../gameplay-phase.js';
@@ -128,6 +129,7 @@ export class MovementCommandsService {
         const next = this.room.movement.validateHumanState(me, payload, now, settings),
           combatAt = Math.min(now, sanitizeCombatTimestamp(payload.at, now)),
           stateSeq = Math.max(0, Math.floor(finiteNumber(payload.seq, 0)));
+        touchDetails(this.room,me,me,next.player);
         me = {
           ...next.player,
           lastCombatStateAt: combatAt,
