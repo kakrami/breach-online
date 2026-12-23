@@ -26,6 +26,16 @@ export const BUILDING_ASSETS = Object.freeze({
   tower: { label: 'Tower', w: 15, d: 15, levels: 6, floorH: 3.1, style: 'tower', balcony: 3, tall: true },
 });
 export const PROP_ASSETS = Object.freeze({
+  openContainerBlue: { label: 'Open blue cargo container', w: 12, d: 3.2, h: 2.85 },
+  openContainerRed: { label: 'Open red cargo container', w: 12, d: 3.2, h: 2.85 },
+  openContainerGreen: { label: 'Open green cargo container', w: 12, d: 3.2, h: 2.85 },
+  openContainerTan: { label: 'Open sand cargo container', w: 12, d: 3.2, h: 2.85 },
+  stoneShelter: { label: 'Stone arcade pavilion', w: 10, d: 6, h: 3.6 },
+  loadingShelter: { label: 'Freight loading hall', w: 12, d: 6, h: 3.8 },
+  serviceShelter: { label: 'Rig service enclosure', w: 10, d: 6, h: 3.4 },
+  lunarHabitat: { label: 'Lunar habitat module', w: 12, d: 8, h: 3.5 },
+  breakableCrate: { label: 'Breakable timber cover', w: 2, d: 1.5, h: 1.2 },
+  breakableFence: { label: 'Breakable timber screen', w: 3, d: .3, h: 1.5 },
   framedShutter: { label: 'Framed shutter', w: 1.4, d: .38, h: 1.8 },
   bazaarDoor: { label: 'Recessed bazaar door', w: 1.8, d: .45, h: 2.9 },
   sandstonePillar: { label: 'Sandstone pillar', w: .8, d: .8, h: 3.5 },
@@ -142,7 +152,7 @@ export function assetResizeMode(o = {}) {
     .pop()
     .toLowerCase();
   return [
-    'crate', 'woodencrate', 'supplycase',
+    'crate', 'woodencrate', 'supplycase', 'breakablecrate','breakablefence','opencontainerblue','opencontainerred','opencontainergreen','opencontainertan','stoneShelter'.toLowerCase(),'loadingshelter','serviceshelter','lunarhabitat',
     'plasterwall', 'ochrewall', 'slopedwall', 'playerboundary', 'stonetrim', 'woodshutter', 'ceilingslab', 'stonearch', 'sandstonepillar', 'framedshutter', 'bazaardoor', 'fabriccanopy',
     'bluegate',
     'barrier',
@@ -160,7 +170,7 @@ export function assetResizeMode(o = {}) {
 
 // Shared library presets; editor and runtime resolve the same asset definitions.
 export const OBJECT_LIBRARY = Object.freeze([
-  ...['woodenCrate','supplyCase','plasterWall', 'blueGate', 'slopedWall', 'playerBoundary', 'stoneTrim', 'woodShutter', 'stoneArch', 'ochreWall', 'fabricCanopy', 'wallLantern', 'ceilingSlab', 'framedShutter', 'bazaarDoor', 'sandstonePillar'].map(kind => ({key:kind, group:'Pieces', type:'prop', kind, ...PROP_ASSETS[kind]})),
+  ...['openContainerBlue','openContainerRed','openContainerGreen','openContainerTan','stoneShelter','loadingShelter','serviceShelter','lunarHabitat','breakableCrate','breakableFence','woodenCrate','supplyCase','plasterWall', 'blueGate', 'slopedWall', 'playerBoundary', 'stoneTrim', 'woodShutter', 'stoneArch', 'ochreWall', 'fabricCanopy', 'wallLantern', 'ceilingSlab', 'framedShutter', 'bazaarDoor', 'sandstonePillar'].map(kind => ({key:kind, group:'Pieces', type:'prop', kind, ...PROP_ASSETS[kind]})),
   {
     key: 'draw-building',
     label: 'Draw Building',

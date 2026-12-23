@@ -1,5 +1,5 @@
 // World-space authored details derived from the same rectangular surfaces as the map.
-// Lightweight props and glazing deliberately do not alter the playable collision/navmesh.
+// Fragile props plus selected builder-authored timber cover.
 const cache = new WeakMap(), binsCache=new WeakMap();
 const angle = p => (Number(p.rot)||0)*Math.PI/180;
 const point=(p,u,v)=>{const a=angle(p);return {x:p.x+u*Math.cos(a)-v*Math.sin(a),z:p.z+u*Math.sin(a)+v*Math.cos(a)}};
@@ -29,16 +29,21 @@ export function mapDetails(world) {
   const theme=world.TERRAIN_THEME||'highlands';
   for(const [i,p] of staticParts.entries()){
     const role=String(p.role||'');
+    if(p.breakableId){
+      props.push({id:p.breakableId,kind:'cover',appearance:p.role,x:p.x,z:p.z,y:(p.minY+p.maxY)/2,
+        w:p.w,h:p.maxY-p.minY,d:p.d,yaw:-angle(p),hp:4});
+      continue;
+    }
     if(p.hideRender||p.type!=='box')continue;
     if((theme==='flat'&&['ochreWall','plasterWall'].includes(role)&&i%19===0)
-       ||(['yard','rig','moon'].includes(theme)&&['checkpointBody','shed','barrier'].includes(role)&&i%2===0)){
+       ||(['yard','rig','moon'].includes(theme)&&['checkpointBody','shed','barrier','habitatPanel','industrialPanel'].includes(role)&&i%2===0)){
       const h=p.maxY-p.minY, long=p.w>=p.d;
       if(h>2.1&&Math.max(p.w,p.d)>2.2){
         const loc=point(p,0+(long?Math.min(p.w*.27,.8):p.w/2+.075),long?p.d/2+.075:Math.min(p.d*.27,.8));
         utilities.push({...loc,y:p.maxY-.42,w:.44,h:.32,d:.13,yaw:-angle(p)+(long?0:Math.PI/2)});
       }
     }
-    if(/^container/.test(role) || ['shed','checkpointBody','dumpsterBody','fuelTankCenter','tank','pipe'].includes(role) ||
+    if(/^container/.test(role) || ['shed','checkpointBody','dumpsterBody','fuelTankCenter','tank','pipe','habitatPanel','industrialPanel'].includes(role) ||
        (['ochreWall','plasterWall','brokenWall','barrier'].includes(role)&&i%7===0))
       sign(p,theme,i);
     if(!['crate','woodenCrate','supplyCase'].includes(role))continue;
@@ -46,6 +51,26 @@ export function mapDetails(world) {
     // Small breakable packing box fastened to a corner; cannot interfere with traversal.
     const loc=point(p,p.w*.28,p.d*.26), size=Math.min(.62,p.w*.23,p.d*.23);
     props.push({id:'pack-'+i,kind:'packing',...loc,y:p.maxY+size*.24,w:size,h:size*.48,d:size*.78,yaw:-angle(p),hp:2});
+  }
+  for(const [i,o] of (world.STATIC_BOXES||[]).entries()){
+    if(!['stoneShelter','loadingShelter','serviceShelter','lunarHabitat'].includes(o.kind))continue;
+    const long=o.w>=o.d, height=world.terrainHeight(o.x,o.z)+o.yOffset+o.h-.19;
+    const a=angle(o),L=Math.max(o.w,o.d);
+    for(const k of [-.27,.27]){
+      const loc=point(o,long?L*k:0,long?0:L*k);
+      fixtures.push({...loc,kind:'ceilingLight',y:world.terrainHeight(o.x,o.z)+o.yOffset+o.h-Math.min(.28,o.h*.10)-.035,w:.70,h:.07,d:.24,yaw:-a});
+    }
+    if(o.kind==='lunarHabitat'){
+      const L=Math.max(o.w,o.d),W=Math.min(o.w,o.d),skin=Math.min(.32,W*.09),paneW=L*.44-Math.min(.55,L*.14);
+      for(const side of [-1,1])for(const k of [-1,1]){
+        const u=k*L*.22,v=side*(W-skin)/2,loc=point(o,long?u:v,long?v:u);
+        props.push({id:'habitat-glass-'+o.id+'-'+side+'-'+k,kind:'glass',...loc,y:world.terrainHeight(o.x,o.z)+o.yOffset+o.h*.545,w:paneW,h:o.h*.35-.06,d:.035,yaw:-angle(o)+(long?0:Math.PI/2),hp:1});
+      }
+    }
+    for(const side of [-1,1]){
+      const loc=point(o,long?side*(o.w/2+.02):0,long?0:side*(o.d/2+.02));
+      signs.push({...loc,y:height,w:Math.min(2.3,(long?o.d:o.w)*.65),h:.30,yaw:-angle(o)+(long?side*Math.PI/2:(side===1?0:Math.PI)),theme,index:i%6});
+    }
   }
   for(const [i,p] of (world.BUILDING_PARTS||[]).entries()){
     if(p.role!=='wall'||i%9!==0)continue;
@@ -70,7 +95,15 @@ export function mapDetails(world) {
     const loc=point(p,p.w*.22,-p.d*.22);
     fixtures.push({...loc,y:p.maxY+.19,w:.86,d:.68,h:.38,yaw:-angle(p)});
   }
-  const result={props:props.slice(0,192),signs:signs.slice(0,140),fixtures:fixtures.slice(0,48),utilities:utilities.slice(0,48)};cache.set(world,result);return result;
+  const result={props:[...props.filter(p=>p.kind==='cover'),...props.filter(p=>p.kind!=='cover').slice(0,192)],signs:signs.slice(0,140),fixtures:fixtures.slice(0,48),utilities:utilities.slice(0,48)};cache.set(world,result);return result;
+}
+// Preserve canonical terrain/supports and remove only the explicitly tagged solid timber pieces.
+// The input geometry remains immutable and shared between rooms.
+export function geometryWithBrokenCover(base,state={}) {
+  if(!Object.keys(state).some(id=>id.startsWith('cover-')&&state[id]===0))return base;
+  const intact=p=>!p.breakableId||state[p.breakableId]!==0;
+  return {...base,WORLD_PLAYER_COLLIDERS:base.WORLD_PLAYER_COLLIDERS.filter(intact),
+    STATIC_PROJECTILE_COLLIDERS:base.STATIC_PROJECTILE_COLLIDERS.filter(intact)};
 }
 export function detailIntersect(p,a,b,r=0) {
   const c=Math.cos(p.yaw),s=Math.sin(p.yaw);

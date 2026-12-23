@@ -99,10 +99,11 @@ function canonicalPropKind(value) {
   return PROP_KIND_ALIASES[raw] || raw || 'crate';
 }
 function sanitizeStaticBoxes(list) {
+  const usedIds=new Set();
   return (Array.isArray(list) ? list : [])
     .map((o) => resolveAsset(o, 'prop'))
     .map((o, i) => ({
-      id: String(o.id || `prop-${i + 1}`),
+      id: (()=>{let id=String(o.id||`prop-${i+1}`);while(usedIds.has(id))id+= '-'+(i+1);usedIds.add(id);return id;})(),
       assetId: o.assetId,
       x: finite(o?.x),
       z: finite(o?.z),
@@ -459,6 +460,7 @@ export function createAuthoredWorldGeometry(def = {}) {
   const supportProfiles = [
     ...spawnPoints.map((o) => supportProfile(o, false)),
     ...BUILDINGS.map((o) => supportProfile(o, true)),
+    ...STATIC_BOXES.filter(o=>o.kind.startsWith('openContainer')||['stoneShelter','loadingShelter','serviceShelter','lunarHabitat'].includes(o.kind)).map(o=>supportProfile(o,false)),
   ];
 
   const preciseTerrain = AUTHORED_HEIGHTFIELD?.size > 129;
@@ -596,7 +598,49 @@ export function createAuthoredWorldGeometry(def = {}) {
       width = Math.min(o.w, o.d),
       boxDims = (L, W) => (longX ? [L, W] : [W, L]),
       axis = (v) => (longX ? [v, 0] : [0, v]);
-    if (kind === 'burntCar' || kind === 'burntBus') {
+    if (kind.startsWith('openContainer') || ['stoneShelter','loadingShelter','serviceShelter','lunarHabitat'].includes(kind)) {
+      // An actual accessible shell, not a textured solid box. Long-axis ends stay open.
+      const isCargo=kind.startsWith('openContainer'), stone=kind==='stoneShelter', lunar=kind==='lunarHabitat';
+      const skin=isCargo?Math.min(.16,width*.075):Math.min(.32,width*.09);
+      const floor=Math.min(.11,o.h*.045), roof=Math.min(.28,o.h*.10);
+      const role=isCargo?kind.replace('openContainer','container') : stone?'ochreWall':lunar?'habitatPanel':'industrialPanel';
+      const frame=stone?'stoneTrim':lunar?'habitatFrame':'steelFrame';
+      const side=(u,v)=>longX?[u,v]:[v,u];
+      const panel=(r,u,v,L,W,lo,hi,flags={})=>addBox(r,...side(u,v),...boxDims(L,W),base+lo,base+hi,flags);
+      panel(frame,0,0,length,width,0,floor);
+      panel(isCargo?role:frame,0,0,length,width,o.h-roof,o.h);
+      if(stone){
+        // Continuous cap and recessed arcade piers; stonework remains a proper assembled structure.
+        panel('stoneTrim',0,0,length+.24,width+.22,o.h-.10,o.h+.10);
+      }else if(!isCargo){
+        // Structural cross-members and exposed wall-side roof beams.
+        for(const u of [-.42,-.14,.14,.42])panel(frame,length*u,0,.24,width,o.h-roof-.14,o.h-roof);
+      }
+      for(const sign of [-1,1]){
+        const edge=sign*(width-skin)/2;
+        if(isCargo){panel(role,0,edge,length-2*skin,skin,floor,o.h-roof);}
+        else {
+          // Framed side windows and solid lower spandrels; the walkable interior is illuminated.
+          const lower=kind==='serviceShelter'?.53:lunar?.37:.32, upper=kind==='serviceShelter'?.76:lunar?.72:.78;
+          panel(role,0,edge,length,skin,floor,o.h*lower);
+          panel(role,0,edge,length,skin,o.h*upper,o.h-roof);
+          for(const at of [-.44,0,.44]){
+            const pw=Math.min(.55,length*.14);
+            panel(frame,length*at,edge,pw,skin*1.3,floor,o.h-roof);
+            if(stone){
+              panel(frame,length*at,edge,pw+.12,skin*1.6,floor,floor+.17);
+              panel(frame,length*at,edge,pw+.12,skin*1.6,o.h-roof-.14,o.h-roof);
+            }
+          }
+        }
+        for(const end of [-1,1])panel(frame,end*(length/2-skin/2),edge,skin*1.65,skin*1.7,floor,o.h-roof);
+      }
+      // End header with an unblocked, standing-height entrance; visible columns and roof share collision.
+      for(const end of [-1,1])panel(frame,end*(length/2-skin/2),0,skin,width,o.h-Math.max(roof,.16),o.h);
+    } else if(kind==='breakableCrate'||kind==='breakableFence'){
+      addBox(kind,0,0,o.w,o.d,base,base+o.h,{supportTop:false});
+      parts[parts.length-1].breakableId='cover-'+o.id;
+    } else if (kind === 'burntCar' || kind === 'burntBus') {
       const bus = kind === 'burntBus',
         [bw, bd] = boxDims(length * 0.96, width * 0.94),
         [uw, ud] = boxDims(length * (bus ? 0.9 : 0.47), width * (bus ? 0.88 : 0.84)),
@@ -635,6 +679,25 @@ export function createAuthoredWorldGeometry(def = {}) {
             { supportTop: false },
           );
         }
+    } else if (kind === 'tank') {
+      // Real silo geometry: two vertical cylindrical vessels on a low common plinth.
+      const r=Math.min(width*.45,length*.235), spacing=Math.max(r,length*.25);
+      addBox('steelFrame',0,0,o.w*.98,o.d*.98,base,base+o.h*.10);
+      for(const sign of [-1,1]) {
+        const [lx,lz]=axis(sign*spacing);
+        addRound('tank',lx,lz,r,base+o.h*.10,base+o.h*.89,{supportTop:true});
+        addRound('tankCap',lx,lz,r*.89,base+o.h*.89,base+o.h,{supportTop:true});
+      }
+    } else if (kind === 'pipe') {
+      // Raised rectangular pipe runs resting on supports. All solids match the visible rack.
+      for(const f of [-.39,0,.39]){
+        const [lx,lz]=axis(f*length);
+        addBox('steelFrame',lx,lz,...boxDims(Math.min(.48,length*.08),width),base,base+o.h*.82);
+      }
+      for(const sign of [-1,1]){
+        const [lx,lz]=longX?[0,sign*width*.24]:[sign*width*.24,0];
+        addBox('pipe',lx,lz,...boxDims(length,width*.39),base+o.h*.42,base+o.h*.93);
+      }
     } else if (kind === 'dumpster') {
       addBox('dumpsterBody', 0, 0, o.w, o.d, base, base + o.h * 0.84, { supportTop: true });
       addBox('dumpsterLid', 0, 0, o.w * 1.02, o.d * 1.03, base + o.h * 0.86, base + o.h * 0.98, {
@@ -1533,6 +1596,7 @@ export function createAuthoredWorldGeometry(def = {}) {
           minY: p.minY,
           maxY: p.maxY,
           role: p.role,
+          ...(p.breakableId ? {breakableId:p.breakableId}:{}),
           supportTop: !!p.supportTop,
         }
       : {
@@ -1546,13 +1610,14 @@ export function createAuthoredWorldGeometry(def = {}) {
           minY: p.minY,
           maxY: p.maxY,
           role: p.role,
+          ...(p.breakableId ? {breakableId:p.breakableId}:{}),
           supportTop: !!p.supportTop,
         },
   );
   const STATIC_PROJECTILE_COLLIDERS = STATIC_PARTS.filter((p) => p.projectileSolid).map((p) =>
     p.type === 'round'
       ? { type: 'round', x: p.x, z: p.z, r: p.r, minY: p.minY, maxY: p.maxY, role: p.role }
-      : { type: 'box', x: p.x, z: p.z, w: p.w, d: p.d, rot: p.rot, minY: p.minY, maxY: p.maxY, role: p.role },
+      : { type: 'box', x: p.x, z: p.z, w: p.w, d: p.d, rot: p.rot, minY: p.minY, maxY: p.maxY, role: p.role, ...(p.breakableId?{breakableId:p.breakableId}:{}) },
   );
 
   const NATURAL_PLAYER_COLLIDERS = NATURAL_OBSTACLES.map((o) => {

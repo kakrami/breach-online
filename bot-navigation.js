@@ -29,7 +29,7 @@ function decodeDetailedGrid(encoded){
   decodedDetailedGrid.set(encoded,baked);
   return baked;
 }
-export function createNavigationGrid(world, encoded = navigationData[world.id]) {
+export function createNavigationGrid(world, encoded = world.changedCover ? null : navigationData[world.id]) {
   const g = world.geometry,
     c = world.worldCollision,
     detailed = g.AUTHORED_HEIGHTFIELD?.size > 129,

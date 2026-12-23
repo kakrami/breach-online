@@ -1,3 +1,4 @@
+import { restoreCover } from './mapDetails.js';
 import { INFECTION } from '../infection-rules.js';
 import {
   normalizeWorldSettings,
@@ -148,6 +149,7 @@ export class RoundsService {
       mode !== 'infection' && this.room.liveSockets().some((socket) => socket.deserializeAttachment()?.godMode);
     meta.detailSession = meta.match.sessionId;
     meta.detailState = {};
+    restoreCover(this.room,meta,true);
     this.room.bullets.clear();
     this.room.throwables.clear();
     this.room.smokeClouds.clear();
@@ -274,6 +276,7 @@ export class RoundsService {
     };
     meta.detailSession = meta.match.sessionId;
     meta.detailState = {};
+    restoreCover(this.room,meta,true);
     this.room.bullets.clear();
     this.room.throwables.clear();
     this.room.smokeClouds.clear();

@@ -11,6 +11,7 @@ import {
 import { normalizeMatchState, matchRulesAreDefault } from './match-model.js';
 import { MATCH_STATUS } from './gameplay-phase.js';
 import { worldBundle } from './core/world.js';
+import { restoreCover } from './room/mapDetails.js';
 import { HistoryService } from './room/history.js';
 import { PersistenceService } from './room/persistence.js';
 import { AccessService } from './room/access.js';
@@ -116,6 +117,7 @@ export class GameRoom {
         mode: normalizeGameMode(meta.mode),
       };
       meta.match = normalizeMatchState(meta.match, Date.now(), legacyRules);
+      restoreCover(this,meta);
       if (
         meta.match.status === MATCH_STATUS.ACTIVE &&
         ['team', 'player'].includes(gameModeSpec(meta.match.mode).scoreType)
