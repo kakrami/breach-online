@@ -1,8 +1,8 @@
 import {actorScale} from './actor-rules.js';
 // Breach's fictional arcade ball. Both styles are mutually exclusive.
 export const SOCCER_STYLES=Object.freeze({
-  messiFoot:Object.freeze({range:24,speed:25,recovery:1900,corner:2.3,breakCover:false}),
-  cristianoFoot:Object.freeze({range:55,speed:44,recovery:2100,corner:0,breakCover:true}),
+  messiFoot:Object.freeze({range:24,speed:25,recovery:1900,corner:2.3,lockAngle:23,breakCover:false}),
+  cristianoFoot:Object.freeze({range:55,speed:44,recovery:2100,corner:0,lockAngle:15,breakCover:true}),
 });
 export const soccerStyle=(attachments={})=>SOCCER_STYLES[attachments.foot]||SOCCER_STYLES.messiFoot;
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],len=v=>Math.hypot(...v),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
@@ -33,7 +33,7 @@ export function soccerTarget(origin,direction,actors,collision,style) {
     const target=[a.x,a.y+1.66*(a.crouched?.65:1)*actorScale(a),a.z], d=sub(target,origin),distance=len(d);
     if(distance>style.range||distance<.15)continue;
     const facing=dot(direction,d)/distance;
-    if(facing<.965)continue;
+    if(facing<Math.cos(style.lockAngle*Math.PI/180))continue;
     candidates.push({actor:a,target,distance,facing});
   }
   candidates.sort((a,b)=>b.facing-a.facing||a.distance-b.distance);
@@ -47,3 +47,5 @@ export function soccerDirection(position,path,speed) {
   if(!path?.length)return null;
   const d=sub(path[0],position),l=len(d);return l>1e-6?{velocity:d.map(v=>v/l*speed),distance:l}:null;
 }
+
+export function soccerLockRadius(height,fov,style){return (height*.5)*Math.tan(style.lockAngle*Math.PI/180)/Math.tan((Number(fov)||70)*Math.PI/360);}

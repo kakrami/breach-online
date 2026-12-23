@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.50';
-export const BUILD_ID = '20261223T203700Z';
+export const APP_VERSION = '4.14.51';
+export const BUILD_ID = '20261223T204000Z';
 export const PROTOCOL_VERSION = 126;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -180,7 +180,7 @@ const displayPreset = (id, name, short, description, shape, color, weight) => Ob
   display: Object.freeze({ shape, color, weight }),
 });
 export const ATTACHMENTS = Object.freeze({
-  messiFoot:Object.freeze({id:'messiFoot',slot:'foot',name:"MESSI'S LEFT FOOT",short:'10 · LEFT',description:'Curves around nearby edges · close to medium range',compatible:Object.freeze(['soccerBall'])}),
+  messiFoot:Object.freeze({id:'messiFoot',slot:'foot',name:"MESSI'S LEFT FOOT",short:'10 · LEFT',description:'Wide target cone · curves around nearby edges · close to medium range',compatible:Object.freeze(['soccerBall'])}),
   cristianoFoot:Object.freeze({id:'cristianoFoot',slot:'foot',name:"CRISTIANO'S RIGHT FOOT",short:'7 · RIGHT',description:'Power kick · all ranges · breaks through destructible cover',compatible:Object.freeze(['soccerBall']),mods:Object.freeze({bulletSpeed:1.76,reloadMs:1.1053,cooldownMs:1.1053,falloffEnd:55/24})}),
   displayHalo: displayPreset('displayHalo', 'HALO', 'HALO', 'Open segmented ring · clear center', 'ring', '#6de9f4', 1.7),
   displayCompass: displayPreset('displayCompass', 'COMPASS', 'COMPASS', 'Diagonal ticks · white', 'diagonal', '#ffffff', 1.65),
