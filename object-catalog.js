@@ -1,7 +1,7 @@
 // Shared parametric assets. Dimensions are compiler inputs, never mesh-only scale.
 export const AUTHORED_PROP_LIMIT = 4096;
 export const ARCHITECTURAL_PROP_MIN = 0.15;
-export const ARCHITECTURAL_EXACT_BASE = Object.freeze(['stoneTrim','ochreWall','plasterWall','woodShutter','ceilingSlab','slopedWall','stoneArch']);
+export const ARCHITECTURAL_EXACT_BASE = Object.freeze(['stoneTrim','ochreWall','plasterWall','woodShutter','ceilingSlab','slopedWall','stoneArch','warehousePanel','steelColumn','concretePanel','gratedDeck','metalParapet','loadingDoor']);
 export function exactArchitecturalBase(o) {
   return ARCHITECTURAL_EXACT_BASE.includes(o.kind) && o.exactBase === true;
 }
@@ -28,6 +28,12 @@ export const BUILDING_ASSETS = Object.freeze({
   tower: { label: 'Tower', w: 15, d: 15, levels: 6, floorH: 3.1, style: 'tower', balcony: 3, tall: true },
 });
 export const PROP_ASSETS = Object.freeze({
+  warehousePanel: { label: 'Clad warehouse panel', w: 6, d: .35, h: 4 },
+  steelColumn: { label: 'Rolled steel support', w: .42, d: .42, h: 4 },
+  concretePanel: { label: 'Cast concrete wall', w: 6, d: .55, h: 3.5 },
+  gratedDeck: { label: 'Steel walkway deck', w: 6, d: 3, h: .28 },
+  metalParapet: { label: 'Steel walkway guard', w: 6, d: .2, h: 1 },
+  loadingDoor: { label: 'Roller shutter', w: 4, d: .25, h: 3 },
   openContainerBlue: { label: 'Open blue cargo container', w: 12, d: 3.2, h: 2.85 },
   openContainerRed: { label: 'Open red cargo container', w: 12, d: 3.2, h: 2.85 },
   openContainerGreen: { label: 'Open green cargo container', w: 12, d: 3.2, h: 2.85 },
@@ -159,7 +165,7 @@ export function assetResizeMode(o = {}) {
   return [
     'crate', 'woodencrate', 'supplycase', 'breakablecrate','breakablefence','opencontainerblue','opencontainerred','opencontainergreen','opencontainertan','stoneShelter'.toLowerCase(),'loadingshelter','serviceshelter','lunarhabitat',
     'plasterwall', 'ochrewall', 'slopedwall', 'playerboundary', 'stonetrim', 'woodshutter', 'ceilingslab', 'stonearch', 'sandstonepillar', 'framedshutter', 'bazaardoor', 'fabriccanopy',
-    'bluegate',
+    'bluegate', 'warehousepanel','steelcolumn','concretepanel','grateddeck','metalparapet','loadingdoor',
     'barrier',
     'lowwall',
     'pillar',
@@ -175,7 +181,7 @@ export function assetResizeMode(o = {}) {
 
 // Shared library presets; editor and runtime resolve the same asset definitions.
 export const OBJECT_LIBRARY = Object.freeze([
-  ...['openContainerBlue','openContainerRed','openContainerGreen','openContainerTan','stoneShelter','loadingShelter','serviceShelter','lunarHabitat','breakableCrate','breakableFence','woodenCrate','supplyCase','plasterWall', 'blueGate', 'slopedWall', 'playerBoundary', 'stoneTrim', 'woodShutter', 'stoneArch', 'ochreWall', 'fabricCanopy', 'wallLantern', 'ceilingSlab', 'framedShutter', 'bazaarDoor', 'sandstonePillar'].map(kind => ({key:kind, group:'Pieces', type:'prop', kind, ...PROP_ASSETS[kind]})),
+  ...['warehousePanel','steelColumn','concretePanel','gratedDeck','metalParapet','loadingDoor','openContainerBlue','openContainerRed','openContainerGreen','openContainerTan','stoneShelter','loadingShelter','serviceShelter','lunarHabitat','breakableCrate','breakableFence','woodenCrate','supplyCase','plasterWall', 'blueGate', 'slopedWall', 'playerBoundary', 'stoneTrim', 'woodShutter', 'stoneArch', 'ochreWall', 'fabricCanopy', 'wallLantern', 'ceilingSlab', 'framedShutter', 'bazaarDoor', 'sandstonePillar'].map(kind => ({key:kind, group:'Pieces', type:'prop', kind, ...PROP_ASSETS[kind]})),
   {
     key: 'draw-building',
     label: 'Draw Building',

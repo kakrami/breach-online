@@ -26,6 +26,8 @@ import { createAuthoredServerCollision } from '../authored-server-collision.js';
 import { createAuthoredSpawnDirector } from '../authored-spawn-director.js';
 import { sanitizeUploadedMapDefinition } from '../uploaded-map.js';
 import { SWITCHBACK_MAP } from '../authored-map-switchback.js';
+import { FOUNDRY_MAP } from '../authored-map-foundry.js';
+const foundryGeometry = createAuthoredWorldGeometry(FOUNDRY_MAP);
 const switchbackGeometry = createAuthoredWorldGeometry(SWITCHBACK_MAP);
 export const GAME_VERSION = APP_VERSION;
 export const FALLBACK_CUSTOM_MAP_DEFINITION = sanitizeUploadedMapDefinition(CUSTOM_MAP_DEFINITION);
@@ -81,6 +83,7 @@ export const WORLD_BUNDLES = Object.freeze({
     worldCollision: MoonWorldCollision,
     serverCollision: MoonServerCollision,
   }),
+  foundry: Object.freeze({ id:'foundry', geometry:foundryGeometry, spawns:createAuthoredSpawnDirector(FOUNDRY_MAP), worldCollision:createAuthoredWorldCollision(foundryGeometry), serverCollision:createAuthoredServerCollision(foundryGeometry) }),
   switchback: Object.freeze({
     id: 'switchback',
     geometry: switchbackGeometry,

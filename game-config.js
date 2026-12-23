@@ -1,6 +1,7 @@
-export const APP_VERSION = '4.14.31';
-export const BUILD_ID = '20261223T083323Z';
-export const PROTOCOL_VERSION = 122;
+import { TACTICAL_PULSES } from './tactical-pulses.js';
+export const APP_VERSION = '4.14.32';
+export const BUILD_ID = '20261223T084702Z';
+export const PROTOCOL_VERSION = 123;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
 export const MAX_BOTS_PER_TEAM = 8;
@@ -103,7 +104,7 @@ export function normalizeKillstreakSelection(value, { fill = true } = {}) {
   return KILLSTREAK_ORDER.filter((id) => picked.includes(id)).slice(0, KILLSTREAK_SELECTION_COUNT);
 }
 
-export const OFFICIAL_MAP_ORDER = Object.freeze(['highlands', 'depot', 'yard', 'rig', 'switchback']);
+export const OFFICIAL_MAP_ORDER = Object.freeze(['highlands', 'depot', 'yard', 'rig', 'switchback', 'foundry']);
 export const MAP_ORDER = [...OFFICIAL_MAP_ORDER, 'moon', 'custom-map'];
 export const DEFAULT_MAP_ID = 'highlands';
 export const MAPS = Object.freeze({
@@ -113,6 +114,7 @@ export const MAPS = Object.freeze({
   yard: Object.freeze({ id: 'yard', name: 'CONTAINER YARD', short: 'YARD' }),
   rig: Object.freeze({ id: 'rig', name: 'DUST RIG', short: 'RIG' }),
   switchback: Object.freeze({ id: 'switchback', name: 'SWITCHBACK', short: 'SWITCHBACK' }),
+  foundry: Object.freeze({ id: 'foundry', name: 'FOUNDRY', short: 'FOUNDRY' }),
   'custom-map': Object.freeze({ id: 'custom-map', name: 'CUSTOM MAP', short: 'CUSTOM' }),
 });
 export function normalizeMapId(value) {
@@ -123,6 +125,23 @@ export function mapSpec(value) {
   return MAPS[normalizeMapId(value)];
 }
 
+// Fictional game-only weapon variants. Family identifies the shared animation/art
+// contract; each variant retains an independent inventory ID and tuning profile.
+export const WEAPON_VARIANTS = Object.freeze({
+  vanguard: { family: 'assault', name: 'VANGUARD', role: 'Steady all-rounder', palette: 0x59717b, stripe: 0xbecbd3, tone: 0.93, spec: { mag: 24, damage: 33, cooldownMs: 105, recoilPitch: 0.007, recoilYaw: 0.0038, adsInMs: 168 }, accuracy: { hipDeg: 1.55, fireDeg: 0.14 } },
+  kestrel: { family: 'assault', name: 'KESTREL', role: 'Agile carbine', palette: 0x737d58, stripe: 0xe8b856, tone: 1.11, spec: { mag: 26, damage: 29, cooldownMs: 80, adsInMs: 148, adsMoveSpeedScale: 1.0, minDamageScale: 0.56 }, accuracy: { hipDeg: 1.45, fireDeg: 0.24 } },
+  cyclone: { family: 'ump', name: 'CYCLONE', role: 'Fast compact skirmisher', palette: 0x46636c, stripe: 0x92cbbf, tone: 1.12, spec: { mag: 22, damage: 26, cooldownMs: 65, reloadMs: 1160, adsInMs: 120, minDamageScale: 0.49 }, accuracy: { hipDeg: 1.05, fireDeg: 0.28 } },
+  sentry: { family: 'machineGun', name: 'SENTRY', role: 'Mobile support', palette: 0x5b626f, stripe: 0xceb482, tone: 0.87, spec: { mag: 48, damage: 32, cooldownMs: 108, reloadMs: 2700, adsInMs: 248, adsMoveSpeedScale: 0.86 }, accuracy: { hipDeg: 2.35, fireDeg: 0.18 } },
+  warden: { family: 'battleRifle', name: 'WARDEN', role: 'Deliberate precision', palette: 0x586257, stripe: 0xb8b9a8, tone: 0.91, spec: { mag: 4, damage: 90, cooldownMs: 1240, reloadMs: 2250, adsInMs: 224 }, accuracy: { hipDeg: 4.0, fireDeg: 0.08 } },
+  oracle: { family: 'sniper', name: 'ORACLE', role: 'Faster follow-up, lower damage', palette: 0x526779, stripe: 0xa8b0bf, tone: 1.08, spec: { mag: 7, damage: 82, cooldownMs: 720, adsInMs: 220, reloadMs: 2100 }, accuracy: { hipDeg: 6.5 } },
+  sidekick: { family: 'pistol', name: 'SIDEKICK', role: 'Quick backup', palette: 0x697565, stripe: 0xc6b88c, tone: 1.12, spec: { mag: 18, damage: 28, cooldownMs: 145, reloadMs: 920, adsInMs: 112 }, accuracy: { hipDeg: 1.18 } },
+  ember: { family: 'pistol', name: 'EMBER', role: 'Deliberate backup', palette: 0x795b50, stripe: 0xe2a26e, tone: 0.87, spec: { mag: 8, damage: 43, cooldownMs: 245, reloadMs: 1220, adsInMs: 148 }, accuracy: { hipDeg: 1.5, fireDeg: 0.32 } },
+  scatter: { family: 'shotgun', name: 'SCATTER', role: 'Light close-range option', palette: 0x5f6d64, stripe: 0xc2c6ae, tone: 1.09, spec: { mag: 5, damage: 12.5, cooldownMs: 700, adsInMs: 135, reloadMs: 580 }, accuracy: { hipDeg: 4.6, adsDeg: 2.7 } },
+  maul: { family: 'semiShotgun', name: 'MAUL', role: 'Heavier follow-up option', palette: 0x62606f, stripe: 0xc1a3c5, tone: 0.88, spec: { mag: 5, damage: 14, cooldownMs: 485, reloadMs: 1930, adsInMs: 185 }, accuracy: { hipDeg: 4.8, adsDeg: 2.8 } },
+});
+export function weaponFamily(weapon) {
+  return WEAPON_VARIANTS[weapon]?.family || weapon;
+}
 export const WEAPON_ORDER = [
   'pistol',
   'akimbo1887',
@@ -135,9 +154,10 @@ export const WEAPON_ORDER = [
   'sniper',
   'grenadeLauncher',
   'rpg',
+  ...Object.keys(WEAPON_VARIANTS),
 ];
-export const PRIMARY_WEAPONS = ['assault', 'ump', 'machineGun', 'battleRifle', 'sniper'];
-export const SECONDARY_WEAPONS = ['pistol', 'akimbo1887', 'shotgun', 'semiShotgun', 'grenadeLauncher', 'rpg'];
+export const PRIMARY_WEAPONS = ['assault', 'vanguard', 'kestrel', 'ump', 'cyclone', 'machineGun', 'sentry', 'battleRifle', 'warden', 'sniper', 'oracle'];
+export const SECONDARY_WEAPONS = ['pistol', 'sidekick', 'ember', 'akimbo1887', 'shotgun', 'scatter', 'semiShotgun', 'maul', 'grenadeLauncher', 'rpg'];
 
 export const ATTACHMENT_SLOTS = Object.freeze([
   'optic',
@@ -146,8 +166,23 @@ export const ATTACHMENT_SLOTS = Object.freeze([
   'magazine',
   'underbarrel',
   'stock',
+  'display',
 ]);
+// Digital HUD styles are fictional presentation options, independent of hardware.
+const displayPreset = (id, name, short, description, shape, color, weight) => Object.freeze({
+  id, name, short, description, slot: 'display',
+  compatible: Object.freeze(['pistol', 'akimbo1887', 'assault', 'ump', 'machineGun', 'shotgun', 'semiShotgun', 'battleRifle', 'sniper', 'rpg']),
+  display: Object.freeze({ shape, color, weight }),
+});
 export const ATTACHMENTS = Object.freeze({
+  displayHalo: displayPreset('displayHalo', 'HALO', 'HALO', 'Open segmented ring · clear center', 'ring', '#6de9f4', 1.7),
+  displayCompass: displayPreset('displayCompass', 'COMPASS', 'COMPASS', 'Diagonal ticks · white', 'diagonal', '#ffffff', 1.65),
+  displayFrame: displayPreset('displayFrame', 'FRAME', 'FRAME', 'Corner brackets · amber', 'bracket', '#ffc56c', 1.7),
+  displayFocus: displayPreset('displayFocus', 'FOCUS', 'FOCUS', 'Small dot with faint spread marks', 'focus', '#e5f5ee', 1.1),
+  displayContrast: displayPreset('displayContrast', 'HIGH CONTRAST', 'CONTRAST', 'Broad outlined cross · yellow', 'cross', '#ffea68', 2.9),
+  displaySignal: displayPreset('displaySignal', 'SIGNAL', 'SIGNAL', 'Double-bar cross · cyan', 'double', '#43dfea', 1.65),
+  displayOrbit: displayPreset('displayOrbit', 'ORBIT', 'ORBIT', 'Four radial dots · violet', 'dots', '#d7b2ff', 2.2),
+  displaySlate: displayPreset('displaySlate', 'SLATE', 'SLATE', 'Thin cross · desaturated teal', 'cross', '#b0dbd7', 1.05),
   redDot: Object.freeze({
     id: 'redDot',
     slot: 'optic',
@@ -488,6 +523,7 @@ export function attachmentSpec(id) {
 function attachmentFieldForWeapon(item, field, weapon) {
   const map = item?.[`${field}ByWeapon`];
   if (map && Object.prototype.hasOwnProperty.call(map, weapon)) return map[weapon];
+  if (map && Object.prototype.hasOwnProperty.call(map, weaponFamily(weapon))) return map[weaponFamily(weapon)];
   return item?.[field];
 }
 export function attachmentModsForWeapon(itemOrId, weapon) {
@@ -507,7 +543,7 @@ export function attachmentOptionsForWeapon(weapon, slot = '') {
   const safe = Object.prototype.hasOwnProperty.call(WEAPON_SPECS, weapon) ? weapon : 'pistol',
     wanted = String(slot || '');
   return Object.values(ATTACHMENTS)
-    .filter((item) => (!wanted || item.slot === wanted) && item.compatible.includes(safe))
+    .filter((item) => (!wanted || item.slot === wanted) && (item.compatible.includes(safe) || item.compatible.includes(weaponFamily(safe))))
     .map((item) =>
       safe === 'akimbo1887' && item.id === 'fastMag' ? { ...item, name: 'SHELL CARRIER' } : item,
     );
@@ -519,7 +555,7 @@ export function normalizeWeaponAttachments(weapon, value = {}) {
   for (const slot of ATTACHMENT_SLOTS) {
     const id = String(raw[slot] || ''),
       spec = ATTACHMENTS[id];
-    out[slot] = spec && spec.slot === slot && spec.compatible.includes(safe) ? id : '';
+    out[slot] = spec && spec.slot === slot && (spec.compatible.includes(safe) || spec.compatible.includes(weaponFamily(safe))) ? id : '';
   }
   return out;
 }
@@ -547,8 +583,8 @@ export function resolveWeaponSpec(weapon, attachments = {}) {
     const adsMoveAdd = attachmentAdsMoveAddForWeapon(item, safe);
     if (adsMoveAdd)
       out.adsMoveSpeedScale = Math.max(0.5, Math.min(1.25, Number(out.adsMoveSpeedScale || 1) + adsMoveAdd));
-    if (item.magAdd?.[safe])
-      out.mag = Math.max(1, Math.round(Number(out.mag || 1) + Number(item.magAdd[safe])));
+    const magAdd = item.magAdd?.[safe] ?? item.magAdd?.[weaponFamily(safe)];
+    if (magAdd) out.mag = Math.max(1, Math.round(Number(out.mag || 1) + Number(magAdd)));
   }
   for (const key of ['mag', 'reloadMs', 'cooldownMs', 'adsInMs', 'adsOutMs', 'sprintOutMs', 'sprintAdsMs'])
     if (Number.isFinite(Number(out[key])))
@@ -952,6 +988,12 @@ export const WEAPON_SPECS = {
     explosionDamage: 150,
   },
 };
+for (const [id, variant] of Object.entries(WEAPON_VARIANTS)) {
+  WEAPON_SPECS[id] = {
+    ...WEAPON_SPECS[variant.family], ...variant.spec,
+    name: variant.name, short: variant.name, role: variant.role,
+  };
+}
 // Accuracy is centered on the reticle. Movement, stance, airborne state and
 // sustained-fire heat widen the cone around that center; they never offset the
 // cone sideways from the player's aim direction.
@@ -1089,6 +1131,8 @@ export const WEAPON_ACCURACY = {
     heatRecoveryMs: 390,
   },
 };
+for (const [id, variant] of Object.entries(WEAPON_VARIANTS))
+  WEAPON_ACCURACY[id] = { ...WEAPON_ACCURACY[variant.family], ...variant.accuracy };
 
 function clamp01(value) {
   return Math.max(0, Math.min(1, Number(value) || 0));
@@ -1126,11 +1170,7 @@ export function weaponSpreadRadians(
   // aim ray; a hidden random cone must not move the bullet away from the post.
   if (
     ads >= 0.985 &&
-    (weapon === 'pistol' ||
-      weapon === 'assault' ||
-      weapon === 'ump' ||
-      weapon === 'machineGun' ||
-      weapon === 'sniper')
+    (['pistol', 'assault', 'ump', 'machineGun', 'sniper'].includes(weaponFamily(weapon)))
   )
     return 0;
   const base = accuracy.hipDeg + (accuracy.adsDeg - accuracy.hipDeg) * ads,
@@ -1189,10 +1229,11 @@ export const WEAPON_SWITCH_MS = 280;
 
 export const CROUCH_HEIGHT = 1.08;
 export const CROUCH_SPEED_MULTIPLIER = 0.62;
-export const TACTICAL_EQUIPMENT = ['flash', 'smoke'];
+export const TACTICAL_EQUIPMENT = ['flash', 'smoke', ...Object.keys(TACTICAL_PULSES)];
 export const LETHAL_EQUIPMENT = ['sticky', 'frag'];
-export const EQUIPMENT_CAPS = { flash: 1, smoke: 1, sticky: 1, frag: 1 };
+export const EQUIPMENT_CAPS = Object.fromEntries([...TACTICAL_EQUIPMENT, ...LETHAL_EQUIPMENT].map(id => [id, 1]));
 export const EQUIPMENT_SPECS = Object.freeze({
+  ...Object.fromEntries(Object.entries(TACTICAL_PULSES).map(([id, spec]) => [id, Object.freeze({ ...spec, slot: 'tactical' })])),
   flash: Object.freeze({ name: 'FLASHBANG', short: 'FLASH', slot: 'tactical' }),
   smoke: Object.freeze({ name: 'SMOKE GRENADE', short: 'SMOKE', slot: 'tactical' }),
   sticky: Object.freeze({ name: 'SEMTEX', short: 'SEMTEX', slot: 'lethal' }),
@@ -1430,7 +1471,7 @@ export function zombieWaveSpec(wave, players = 1) {
     reach: 1.45,
   };
 }
-export const MATCH_WARMUP_MS = 4000;
+export const MATCH_WARMUP_MS = 8000;
 export const MATCH_END_MS = 7000;
 // A score-ending final replay needs capture time + playback + visible standings.
 export const FINAL_REPLAY_MATCH_END_MS = 13000;

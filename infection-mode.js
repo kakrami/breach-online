@@ -19,7 +19,7 @@ import { freshInfectionInventory } from './infection-inventory.js';
 import { damageSource } from './combat-feedback.js';
 import { normalizeWeaponAttachments, SECONDARY_WEAPONS } from './game-config.js';
 import { roleMovement } from './actor-rules.js';
-import { BOT_DIFFICULTIES, aimBotAtTarget, approachAngle } from './bot-ai.js';
+import { BOT_DIFFICULTIES, safeBotDifficulty, aimBotAtTarget, approachAngle } from './bot-ai.js';
 const idOf = (a) => a.clientId || a.id,
   distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z),
   ZERO = { x: 0, y: 0, z: 0 };
@@ -1201,7 +1201,8 @@ export class InfectionDirector {
     if (!p.infected || !this.canAttack(p, now) || now < (p.nextClawAt || 0) || p.clawImpactAt) return false;
     this.recordActivity(e, now);
     p.spawnProtectedUntil = 0;
-    p.nextClawAt = now + R.clawMs;
+    const profile = e.socket ? null : BOT_DIFFICULTIES[safeBotDifficulty(this.room.metaCache?.botDifficulty)];
+    p.nextClawAt = now + Math.max(R.clawMs, profile?.infectionClawMs ?? 0);
     p.attackAt = now;
     p.clawImpactAt = now + R.clawWindupMs;
     p.clawRound = this.match.infectionRound;
@@ -1570,7 +1571,7 @@ export class InfectionDirector {
     bot.navUntil = 0;
     aimBotAtTarget(bot, target, now, dt, profile, 1.2, target.crouched ? 0.72 : 1.05);
     bot.yaw = approachAngle(bot.yaw, bot.aimYaw ?? bot.yaw, ((profile.aimTurnDegPerSec * Math.PI) / 180) * dt);
-    if (d > 3 && d < 16) this.action(e, 'ability', now);
+    if (profile.equipmentEnabled !== false && d > 3 && d < 16) this.action(e, 'ability', now);
     const movement = roleMovement(settings.movement, 'infection', bot, now);
     let goal = target;
     const active = infectionAbilityActive(bot, now);

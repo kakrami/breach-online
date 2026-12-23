@@ -1,4 +1,4 @@
-import { resolveWeaponSpec } from '../game-config.js';
+import { resolveWeaponSpec, weaponFamily } from '../game-config.js';
 import { safeWeapon, effectiveWeaponRules, attachmentsForPlayerWeapon } from '../core/inventory.js';
 import { sendLoadout } from '../core/snapshots.js';
 export class InventoryService {
@@ -8,13 +8,13 @@ export class InventoryService {
   advanceReloadState(me, now, settings) {
     if (!me?.reloadAt || now < me.reloadAt) return '';
     const weapon = safeWeapon(me.reloadWeapon || me.weapon);
-    if (weapon === 'shotgun') {
-      const rules = effectiveWeaponRules(settings, me, 'shotgun'),
+    if (weaponFamily(weapon) === 'shotgun') {
+      const rules = effectiveWeaponRules(settings, me, weapon),
         mag = rules.spec.mag;
-      me.ammo.shotgun = Math.min(mag, me.ammo.shotgun + 1);
-      const continues = me.ammo.shotgun < mag;
+      me.ammo[weapon] = Math.min(mag, me.ammo[weapon] + 1);
+      const continues = me.ammo[weapon] < mag;
       me.reloadAt = continues ? now + rules.reloadMs : 0;
-      me.reloadWeapon = continues ? 'shotgun' : '';
+      me.reloadWeapon = continues ? weapon : '';
       return 'reloadShell';
     }
     me.ammo[weapon] = resolveWeaponSpec(weapon, attachmentsForPlayerWeapon(me, weapon)).mag;
@@ -35,7 +35,7 @@ export class InventoryService {
         {
           t: 'reloadShell',
           id: me.clientId,
-          weapon: 'shotgun',
+          weapon: me.weapon,
           reloadAt: me.reloadAt || 0,
         },
         socket,

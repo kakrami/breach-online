@@ -9,6 +9,7 @@ import { actorScale } from '../actor-rules.js';
 import { PLAYER_RADIUS } from '../world-geometry.js';
 import { MATCH_STATUS } from '../gameplay-phase.js';
 import { matchMode } from '../core/rules.js';
+import { BOT_DIFFICULTIES, safeBotDifficulty } from '../bot-ai.js';
 import { freshAmmo, actorPrimaryWeapon, safeSecondaryWeapon } from '../core/inventory.js';
 import { sendJson } from '../core/http.js';
 import { sendLoadout } from '../core/snapshots.js';
@@ -182,7 +183,14 @@ export class MoonService {
       });
       return;
     }
-    const rules = bossSpec(bot.bossKind || bossKindForWave(meta.match.wave), meta.match.wave, humans.length);
+    const profile = BOT_DIFFICULTIES[safeBotDifficulty(meta?.botDifficulty)];
+    const baseRules = bossSpec(bot.bossKind || bossKindForWave(meta.match.wave), meta.match.wave, humans.length);
+    const rules = { ...baseRules,
+      speed: baseRules.speed * (profile.waveSpeedScale ?? 1),
+      damage: baseRules.damage * (profile.waveDamageScale ?? 1),
+      windupMs: Math.round(baseRules.windupMs * (profile.waveDelayScale ?? 1)),
+      recoveryMs: Math.round(baseRules.recoveryMs * (profile.waveDelayScale ?? 1)),
+    };
     Object.assign(bot, {
       bossKind: rules.kind,
       bossAttackReach: rules.reach,

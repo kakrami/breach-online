@@ -182,6 +182,7 @@ export class DamageService {
       target.reloadWeapon = '';
       target.weaponReadyAt = 0;
       target.equipmentReadyAt = 0;
+      target.equipmentDisruptedUntil = 0;
       target.combatAction = 'ready';
       target.combatActionKind = '';
       target.combatReadyAt = 0;

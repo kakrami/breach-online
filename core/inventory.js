@@ -105,7 +105,7 @@ export function normalizeEquipment(v) {
   return Object.fromEntries(
     Object.entries(EQUIPMENT_CAPS).map(([name, cap]) => [
       name,
-      clamp(Math.floor(finiteNumber(v[name], cap)), 0, cap),
+      clamp(Math.floor(finiteNumber(v[name], 0)), 0, cap),
     ]),
   );
 }

@@ -1,3 +1,4 @@
+import { detonateTacticalPulse } from './tacticalPulses.js';
 import { breakDetailsNear } from './mapDetails.js';
 import { PLAYER_HEIGHT } from '../world-geometry.js';
 import {
@@ -248,7 +249,7 @@ export class EffectsService {
       if (now >= g.fuseAt) {
         if (g.kind === 'flash') this.detonateFlash(g, now);
         else if (g.kind === 'smoke') this.detonateSmoke(g, now);
-        else this.explodeThrowable(g, now, settings);
+        else if (!detonateTacticalPulse(this.room, g, now)) this.explodeThrowable(g, now, settings);
         this.room.throwables.delete(id);
         this.room.replication.broadcast({
           t: 'throwableEnd',

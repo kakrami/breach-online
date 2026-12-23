@@ -1,3 +1,4 @@
+import { weaponFamily, WEAPON_VARIANTS } from './game-config.js';
 const TAU = Math.PI * 2;
 const finite = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -10,24 +11,37 @@ export const BOT_WEAPONS = Object.freeze([
   'semiShotgun',
   'battleRifle',
   'sniper',
+  ...Object.keys(WEAPON_VARIANTS).filter(id => WEAPON_VARIANTS[id].family !== 'pistol'),
 ]);
 
 export const BOT_DIFFICULTIES = Object.freeze({
   easy: Object.freeze({
-    moveRun: 0.48,
-    moveWalk: 0.62,
-    strafe: 0.12,
+    moveRun: 0.45,
+    moveWalk: 0.57,
+    strafe: 0.0,
     range: 19,
-    fireScale: 1.16,
-    reactionBase: 430,
-    reactionJitter: 360,
-    aimTurnDegPerSec: 115,
-    aimNoiseDeg: 2.4,
-    aimToleranceDeg: 5.8,
-    burstMin: 2,
-    burstMax: 4,
-    burstPauseMin: 360,
-    burstPauseMax: 620,
+    awarenessRange: 32,
+    awarenessFacing: 0.17, // About a 160-degree field of view.
+    awarenessNear: 5,
+    targetMemoryMs: 900,
+    equipmentEnabled: false,
+    closeBurstBonus: false,
+    shotScatterDeg: 20,
+    singleShotPause: true,
+    infectionClawMs: 1800,
+    waveSpeedScale: 0.8,
+    waveDamageScale: 0.65,
+    waveDelayScale: 1.6,
+    fireScale: 1.6,
+    reactionBase: 1000,
+    reactionJitter: 500,
+    aimTurnDegPerSec: 75,
+    aimNoiseDeg: 5.5,
+    aimToleranceDeg: 9.0,
+    burstMin: 1,
+    burstMax: 2,
+    burstPauseMin: 1300,
+    burstPauseMax: 1800,
     equipmentMinMs: 18000,
     equipmentMaxMs: 26000,
   }),
@@ -109,22 +123,38 @@ export function approachValue(current, target, maxStep) {
 export function botWeaponRole(weapon, profile) {
   const p = profile || BOT_DIFFICULTIES.normal,
     range = Math.max(8, finite(p.range, 30));
-  switch (String(weapon || '')) {
-    case 'ump':
-      return { preferred: 7, engage: Math.min(32, range * 1.06), adsMin: 6, retreatBelow: 2.8 };
-    case 'machineGun':
-      return { preferred: 14, engage: Math.max(32, range * 1.12), adsMin: 9, retreatBelow: 7.5 };
-    case 'shotgun':
-      return { preferred: 4.5, engage: Math.min(18, range), adsMin: 6.5, retreatBelow: 0 };
-    case 'semiShotgun':
-      return { preferred: 6.2, engage: Math.min(21, range), adsMin: 7.5, retreatBelow: 0 };
-    case 'battleRifle':
-      return { preferred: 21, engage: Math.max(36, range * 1.15), adsMin: 7, retreatBelow: 10 };
-    case 'sniper':
-      return { preferred: 25, engage: Math.max(40, range * 1.3), adsMin: 11, retreatBelow: 13 };
-    default:
-      return { preferred: 11, engage: Math.max(30, range), adsMin: 7, retreatBelow: 5.5 };
+  const role = (() => {
+    switch (weaponFamily(weapon)) {
+      case 'ump':
+        return { preferred: 7, engage: Math.min(32, range * 1.06), adsMin: 6, retreatBelow: 2.8 };
+      case 'machineGun':
+        return { preferred: 14, engage: Math.max(32, range * 1.12), adsMin: 9, retreatBelow: 7.5 };
+      case 'shotgun':
+        return { preferred: 4.5, engage: Math.min(18, range), adsMin: 6.5, retreatBelow: 0 };
+      case 'semiShotgun':
+        return { preferred: 6.2, engage: Math.min(21, range), adsMin: 7.5, retreatBelow: 0 };
+      case 'battleRifle':
+        return { preferred: 21, engage: Math.max(36, range * 1.15), adsMin: 7, retreatBelow: 10 };
+      case 'sniper':
+        return { preferred: 25, engage: Math.max(40, range * 1.3), adsMin: 11, retreatBelow: 13 };
+      default:
+        return { preferred: 11, engage: Math.max(30, range), adsMin: 7, retreatBelow: 5.5 };
+    }
+  })();
+  if (p.awarenessRange) {
+    role.engage = Math.min(role.engage, range);
+    role.preferred = Math.min(role.preferred, role.engage * 0.72);
   }
+  return role;
+}
+
+// Difficulty-specific awareness is independent of collision/line of sight.
+export function botCanNotice(profile, bot, dx, dz, tracked = false) {
+  if (!profile.awarenessRange) return true;
+  const d = Math.hypot(dx, dz);
+  if (d > profile.awarenessRange) return false;
+  if (d <= profile.awarenessNear || tracked) return true;
+  return (-Math.sin(bot.yaw) * dx - Math.cos(bot.yaw) * dz) / d >= profile.awarenessFacing;
 }
 
 export function targetThreatScore(candidate, currentTargetId = '') {
@@ -183,7 +213,7 @@ export function botBurstSize(profile, distance, weapon, random = Math.random) {
     hi = max;
   if (distance > 26) {
     hi = Math.max(lo, Math.ceil(hi * 0.65));
-  } else if (distance < 9 && (weapon === 'ump' || weapon === 'assault')) lo = Math.min(hi, lo + 1);
+  } else if (p.closeBurstBonus !== false && distance < 9 && (['ump', 'assault'].includes(weaponFamily(weapon)))) lo = Math.min(hi, lo + 1);
   return lo + Math.floor(random() * (hi - lo + 1));
 }
 export function botBurstPause(profile, random = Math.random) {
@@ -220,6 +250,7 @@ export function trackBotTarget(bot, target, now, profile, random = Math.random) 
   bot.lastSeenTargetId = id;
   bot.lastSeenAt = now;
   bot.lastKnownX = target.x;
+  bot.lastKnownY = target.y;
   bot.lastKnownZ = target.z;
 }
 

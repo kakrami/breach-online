@@ -256,7 +256,7 @@ function sanitizeNatural(list) {
   }));
 }
 function sanitizeFlow(list) {
-  return (Array.isArray(list) ? list : []).map((p) => ({ x: finite(p?.x), z: finite(p?.z) }));
+  return (Array.isArray(list) ? list : []).map((p) => ({ x: finite(p?.x), z: finite(p?.z), ...(Number.isFinite(p?.y) ? {y:p.y}: {}) }));
 }
 function sanitizeLadders(list) {
   return (Array.isArray(list) ? list : [])

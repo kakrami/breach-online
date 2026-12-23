@@ -464,6 +464,7 @@ export class AdmissionService {
       reloadWeapon: safeWeapon(spawn.reloadWeapon || spawn.weapon),
       weaponReadyAt: Math.max(0, finiteNumber(spawn.weaponReadyAt, 0)),
       equipmentReadyAt: Math.max(0, finiteNumber(spawn.equipmentReadyAt, 0)),
+      equipmentDisruptedUntil: Math.max(0, finiteNumber(preserved?.equipmentDisruptedUntil, 0)),
       combatAction: 'ready',
       combatActionKind: '',
       combatReadyAt: 0,
@@ -554,6 +555,7 @@ export class AdmissionService {
       lastResult: await this.room.persistence.loadLastResult(),
       self: {
         ...publicPlayer(attachment),
+        equipmentDisruptedUntil: attachment.equipmentDisruptedUntil || 0,
         loadoutClasses: normalizeLoadoutClasses(attachment.loadoutClasses, attachment),
         activeClassId: normalizeLoadoutClassId(attachment.activeClassId),
         pendingClassId: attachment.pendingClassId ? normalizeLoadoutClassId(attachment.pendingClassId) : '',

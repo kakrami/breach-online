@@ -53,6 +53,7 @@ export class RoundsService {
       reloadWeapon: '',
       weaponReadyAt: 0,
       equipmentReadyAt: 0,
+      equipmentDisruptedUntil: 0,
       combatAction: 'ready',
       combatActionKind: '',
       combatReadyAt: 0,

@@ -58,7 +58,7 @@ export class MapLibrary {
   official() {
     return OFFICIAL_MAP_ORDER.map((id) => ({
       id, name: mapSpec(id).name, source: 'official',
-      summary: { theme: id === 'switchback' ? SWITCHBACK_MAP.theme : id },
+      summary: { theme: id === 'switchback' ? SWITCHBACK_MAP.theme : id === 'foundry' ? 'yard' : id },
     }));
   }
   async fetch(request) {

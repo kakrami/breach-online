@@ -1,5 +1,6 @@
 import { PLAYER_HEIGHT } from '../world-geometry.js';
 import {
+  weaponFamily,
   REPLAY_SKIP_RESPAWN_MS,
   nextFireDeadline,
   KILLSTREAK_SELECTION_COUNT,
@@ -178,8 +179,8 @@ export class PlayerCommandsService {
         now < me.wastedUntil ||
         me.traversal ||
         me.ladder ||
-        now < finiteNumber(me.equipmentReadyAt, 0) ||
-        (!unlimited && me.equipment[kind] <= 0) ||
+        now < Math.max(finiteNumber(me.equipmentReadyAt, 0), finiteNumber(me.equipmentDisruptedUntil, 0)) ||
+        (!unlimited && finiteNumber(me.equipment?.[kind], 0) <= 0) ||
         me.combatAction !== 'ready'
       ) {
         const reason = !matchAllowsCombat(meta.match)
@@ -190,9 +191,9 @@ export class PlayerCommandsService {
               ? 'dead'
               : me.traversal || me.ladder
                 ? 'traversing'
-                : now < finiteNumber(me.equipmentReadyAt, 0)
+                : now < Math.max(finiteNumber(me.equipmentReadyAt, 0), finiteNumber(me.equipmentDisruptedUntil, 0))
                   ? 'cooldown'
-                  : !unlimited && me.equipment[kind] <= 0
+                  : !unlimited && finiteNumber(me.equipment?.[kind], 0) <= 0
                     ? 'empty'
                     : 'busy';
         sendJson(socket, {
@@ -312,7 +313,7 @@ export class PlayerCommandsService {
       });
       return;
     }
-    const interruptShotgunReload = !unlimited && !!me.reloadAt && weapon === 'shotgun' && me.ammo.shotgun > 0;
+    const interruptShotgunReload = !unlimited && !!me.reloadAt && weaponFamily(weapon) === 'shotgun' && me.ammo[weapon] > 0;
     if (!unlimited && me.reloadAt && !interruptShotgunReload) {
       ack({
         accepted: false,
@@ -421,7 +422,7 @@ export class PlayerCommandsService {
         attachments,
       ),
       pellets = Math.max(1, Math.floor(resolvedSpec.pellets || 1)),
-      shotgunPattern = weapon === 'shotgun' || weapon === 'semiShotgun' || weapon === 'akimbo1887',
+      shotgunPattern = weaponFamily(weapon) === 'shotgun' || weaponFamily(weapon) === 'semiShotgun' || weapon === 'akimbo1887',
       patternRotation = Math.random() * Math.PI * 2;
     const launcherPitchOffset = ((Number(resolvedSpec.launchPitchDeg) || 0) * Math.PI) / 180,
       basePitch = clamp(shotPitch + launcherPitchOffset, -1.4, 1.4);
@@ -527,8 +528,8 @@ export class PlayerCommandsService {
       now < finiteNumber(me.abductedUntil, 0) ||
       me.traversal ||
       me.ladder ||
-      now < finiteNumber(me.equipmentReadyAt, 0) ||
-      (!unlimited && me.equipment[kind] <= 0) ||
+      now < Math.max(finiteNumber(me.equipmentReadyAt, 0), finiteNumber(me.equipmentDisruptedUntil, 0)) ||
+      (!unlimited && finiteNumber(me.equipment?.[kind], 0) <= 0) ||
       me.combatAction !== 'equipmentAim' ||
       me.combatActionKind !== kind
     ) {
@@ -776,7 +777,7 @@ export class PlayerCommandsService {
       });
       return;
     }
-    if (matchAllowsLobbyEdits(meta.match) || me.godMode) {
+    if ((matchAllowsLobbyEdits(meta.match) || (meta.match.status === 'warmup' && Date.now() < meta.match.warmupEndsAt)) || me.godMode) {
       me.activeClassId = classId;
       me.pendingClassId = '';
       me.primaryWeapon = next.primaryWeapon;

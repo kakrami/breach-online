@@ -1,6 +1,7 @@
 import { actorDimensions } from './actor-rules.js';
 import { ladderBottomExitPoint, ladderTopExitPoint, sweepHorizontalMovement } from './movement-model.js';
 import { navigationData } from './navigation-data.js';
+import { decodeNavigationCounts, decodeNavigationNeighbors } from './navigation-codec.js';
 
 // Keep x-major neighbor order. A* uses it to break ties between equal paths.
 export const directions = [
@@ -16,23 +17,31 @@ export const directions = [
 export const detailedDirections = [...directions, ...directions.map(([x,z])=>[x*2,z*2]), ...directions.map(([x,z])=>[x*3,z*3])];
 const decodedDetailedGrid = new WeakMap();
 function decodeDetailedGrid(encoded){
-  if (!encoded || encoded.version!==1)return null;
+  if (!encoded || ![1,2].includes(encoded.version))return null;
   let baked=decodedDetailedGrid.get(encoded);
   if(baked)return baked;
   const unpack=(value)=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
+  const edgeOffsets = encoded.version===2 ? decodeNavigationCounts(encoded.edgeOffsets) : new Uint32Array(unpack(encoded.edgeOffsets).buffer);
   baked={
-    offsets:new Uint32Array(unpack(encoded.offsets).buffer),
+    offsets:encoded.version===2 ? decodeNavigationCounts(encoded.offsets) : new Uint32Array(unpack(encoded.offsets).buffer),
     heights:new Float32Array(unpack(encoded.heights).buffer),
-    edgeOffsets:new Uint32Array(unpack(encoded.edgeOffsets).buffer),
-    neighbors:new Uint32Array(unpack(encoded.neighbors).buffer),
+    edgeOffsets,
+    neighbors:encoded.version===2 ? decodeNavigationNeighbors(encoded.neighbors,edgeOffsets) : new Uint32Array(unpack(encoded.neighbors).buffer),
   };
   decodedDetailedGrid.set(encoded,baked);
   return baked;
 }
+// Preserve the compact graph for maps without walkable stacked structures.
+// Coarse layered graphs cover legacy buildings; newer, tightly built geometry uses finer spacing.
+export function usesLayeredNavigation(world) {
+  const g=world.geometry;
+  return g.AUTHORED_HEIGHTFIELD?.size > 129 || !!g.BUILDING_PLAYER_RAMPS?.length || !!g.ELEVATION_OBJECTS?.length;
+}
 export function createNavigationGrid(world, encoded = world.changedCover ? null : navigationData[world.id]) {
   const g = world.geometry,
     c = world.worldCollision,
-    detailed = g.AUTHORED_HEIGHTFIELD?.size > 129,
+    detailed = g.AUTHORED_HEIGHTFIELD?.size > 129 || world.id === 'foundry' || world.id === 'custom-map' && usesLayeredNavigation(world),
+    layered = usesLayeredNavigation(world),
     moves = detailed ? detailedDirections : directions,
     bytesPerCell = detailed ? 3 : 1,
     step = detailed ? 0.75 : 1.5,
@@ -42,12 +51,12 @@ export function createNavigationGrid(world, encoded = world.changedCover ? null 
     width = 2 * extent + 1,
     cells = width * width,
     nodes = new Array(cells),
-    layerNodes = detailed ? new Array(cells) : null,
-    edges = detailed ? new Map() : new Array(cells);
+    layerNodes = layered ? new Array(cells) : null,
+    edges = layered ? new Map() : new Array(cells);
   // One byte of directed edges per cell, then two bits per cell for support.
   // Uploaded maps compute the same cells on demand from their own geometry.
-  const data = !detailed && encoded ? atob(encoded) : null;
-  const baked = detailed ? decodeDetailedGrid(encoded) : null;
+  const data = !layered && encoded ? atob(encoded) : null;
+  const baked = layered ? decodeDetailedGrid(encoded) : null;
   if (baked && (baked.offsets.length!==cells+1 || baked.edgeOffsets.length!==baked.heights.length+1))
     throw Error('Invalid detailed navigation grid for '+world.id);
   function nodeByIndex(i) {
@@ -60,7 +69,7 @@ export function createNavigationGrid(world, encoded = world.changedCover ? null 
     throw Error('Invalid navigation grid for ' + world.id);
   function nodesAt(ix, iz) {
     if (Math.abs(ix)>extent || Math.abs(iz)>extent) return [];
-    if (!detailed) {const n=node(ix,iz);return n?[n]:[];}
+    if (!layered) {const n=node(ix,iz);return n?[n]:[];}
     const k=(ix+extent)*width+iz+extent;
     if (layerNodes[k]) return layerNodes[k];
     const x=ix*step,z=iz*step;
@@ -71,7 +80,7 @@ export function createNavigationGrid(world, encoded = world.changedCover ? null 
     return layerNodes[k]=out;
   }
   function node(ix, iz) {
-    if (detailed) return nodesAt(ix,iz)[0] || null;
+    if (layered) return nodesAt(ix,iz)[0] || null;
     if (Math.abs(ix) > extent || Math.abs(iz) > extent) return null;
     const k = (ix + extent) * width + iz + extent;
     if (nodes[k] !== undefined) return nodes[k];
@@ -89,8 +98,8 @@ export function createNavigationGrid(world, encoded = world.changedCover ? null 
       : null);
   }
   function clear(a, b) {
-    if (g.AUTHORED_HEIGHTFIELD?.size > 129) {
-      // For detailed geometry, route validation uses the same step-up and
+    if (layered) {
+      // For layered geometry, route validation uses the same step-up and
       // support-contact rules as the actual character controller.
       const r = sweepHorizontalMovement({
         x:a.x,y:a.y,z:a.z,dx:b.x-a.x,dz:b.z-a.z,
@@ -119,7 +128,7 @@ export function createNavigationGrid(world, encoded = world.changedCover ? null 
     return Math.abs(py - b.y) < 0.8;
   }
   function neighbors(n) {
-    const cached = detailed ? edges.get(n.key) : edges[n.key];
+    const cached = layered ? edges.get(n.key) : edges[n.key];
     if (cached) return cached;
     const out = [];
     if(baked){
@@ -135,7 +144,7 @@ export function createNavigationGrid(world, encoded = world.changedCover ? null 
         if (data || clear(n,b)) out.push(b);
       }
     }
-    if (detailed) edges.set(n.key,out); else edges[n.key]=out;
+    if (layered) edges.set(n.key,out); else edges[n.key]=out;
     return out;
   }
   return { node, nodesAt, neighbors, clear, step, radius, height, extent, width, cells, moves, bytesPerCell };
@@ -144,7 +153,7 @@ export function createNavigationGrid(world, encoded = world.changedCover ? null 
 export function createBotNavigator(world) {
   const g = world.geometry,
     c = world.worldCollision;
-  const { nodesAt, neighbors, clear, step, radius, height, cells, extent, width } = createNavigationGrid(world);
+  const { nodesAt, neighbors, clear, step, radius, height, cells, extent, width, moves } = createNavigationGrid(world);
   const nearBody = new Uint8Array(cells);
   const ladderConnections = new Map(),
     dropConnections = new Map(),
@@ -181,7 +190,7 @@ export function createBotNavigator(world) {
     // for those cells and for both off-grid endpoints.
     nearBody.fill(0);
     for (const p of bodies) {
-      const padding = p.reach + step * (g.AUTHORED_HEIGHTFIELD?.size > 129 ? 3 : 1);
+      const padding = p.reach + step * (moves.length > 8 ? 3 : 1);
       const x0 = Math.max(0, extent + Math.floor((p.x - padding) / step)),
         x1 = Math.min(width - 1, extent + Math.ceil((p.x + padding) / step)),
         z0 = Math.max(0, extent + Math.floor((p.z - padding) / step)),
@@ -222,11 +231,11 @@ export function createBotNavigator(world) {
     const target = {
         x: to.x,
         z: to.z,
-        y: g.AUTHORED_HEIGHTFIELD?.size > 129 && Number.isFinite(to.y) ? g.worldSupportHeight(to.x,to.z,to.y,false,radius) : g.worldSupportHeight(to.x, to.z, g.terrainHeight(to.x, to.z) + 0.5, false, radius),
+        y: usesLayeredNavigation(world) && Number.isFinite(to.y) ? to.y : g.worldSupportHeight(to.x, to.z, g.terrainHeight(to.x, to.z) + 0.5, false, radius),
       },
       start = closest(from, allowed, segment),
       end = closest(target, allowed);
-    if (!start || !end) return [];
+    if (!start || !end || Math.abs(end.y-target.y) > 0.7) return [];
     // Static graph routes are immutable for this navigator's compiled world.
     // Reuse lattice paths, not actor coordinates or dynamic-body decisions.
     const memoKey = actors.length ? null : start.key + '>' + end.key;
@@ -412,6 +421,9 @@ export function createBotNavigator(world) {
       clear(from, to)
     )
       return to;
+    // Prefer stairs and walkable ramps to drops or ladders. Repeated
+    // static route searches use the navigator's bounded path cache.
+    if (usesLayeredNavigation(world) && route(from,to).length) return to;
     return ladderApproach(from, to) || dropExit(from, to) || to;
   }
   function reachable(from, to) {

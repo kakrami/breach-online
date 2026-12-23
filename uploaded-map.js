@@ -246,6 +246,7 @@ export function sanitizeUploadedMapDefinition(raw) {
   clean.combatFlowNodes = arr(raw.combatFlowNodes || raw.flowNodes || raw.flow, 512).map((o) => ({
     x: clamp(finite(o?.x), -arena, arena),
     z: clamp(finite(o?.z), -arena, arena),
+    ...(Number.isFinite(o?.y) ? {y:clamp(o.y,-30,100)} : {}),
   }));
   const sp = raw.spawnSets || raw.spawns || {},
     teams = {};

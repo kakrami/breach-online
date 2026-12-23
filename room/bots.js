@@ -1,9 +1,11 @@
 import { earthquakeAimOffset } from '../earthquake-motion.js';
 import { actorDetour } from '../bot-steering.js';
+import { usesLayeredNavigation } from '../bot-navigation.js';
 import { actorScale, roleMovement } from '../actor-rules.js';
 import { infectionAbilityActive } from '../infection-rules.js';
 import { PLAYER_HEIGHT, PLAYER_RADIUS, MAX_STEP_HEIGHT } from '../world-geometry.js';
 import {
+  weaponFamily,
   weaponSpreadRadians,
   weaponHeatAfterDelay,
   weaponHeatAfterShot,
@@ -38,6 +40,7 @@ import {
   approachAngle as botApproachAngle,
   approachValue as botApproachValue,
   botWeaponRole,
+  botCanNotice,
   chooseVisibleBotTarget,
   trackBotTarget,
   aimBotAtTarget,
@@ -176,6 +179,7 @@ export class BotsService {
             reloadAt: 0,
             reloadWeapon: '',
             flashUntil: 0,
+            equipmentDisruptedUntil: 0,
             flashSpin: 0,
             traversal: null,
             ladder: null,
@@ -206,8 +210,10 @@ export class BotsService {
             lastSeenTargetId: '',
             lastSeenAt: 0,
             lastKnownX: spawn.x,
+            lastKnownY: spawn.y,
             lastKnownZ: spawn.z,
             patrolX: spawn.x,
+            patrolY: spawn.y,
             patrolZ: spawn.z,
             patrolUntil: 0,
             patrolNodeIndex: -1,
@@ -322,7 +328,7 @@ export class BotsService {
         mode === 'infection'
           ? safeWeapon(
               bot.primaryOwned &&
-                !(['sniper', 'battleRifle'].includes(bot.primaryWeapon) && closeInfectionThreat)
+                !(['sniper', 'battleRifle'].includes(weaponFamily(bot.primaryWeapon)) && closeInfectionThreat)
                 ? bot.primaryWeapon
                 : 'pistol',
             )
@@ -332,11 +338,11 @@ export class BotsService {
       const weaponSettings = effectiveWeaponRules(settings, bot, botWeapon),
         resolvedWeapon = weaponSettings.spec;
       if (bot.reloadAt && now >= bot.reloadAt) {
-        if (botWeapon === 'shotgun') {
-          bot.ammo.shotgun = Math.min(resolvedWeapon.mag, (bot.ammo.shotgun || 0) + 1);
-          if (bot.ammo.shotgun < resolvedWeapon.mag) {
+        if (weaponFamily(botWeapon) === 'shotgun') {
+          bot.ammo[botWeapon] = Math.min(resolvedWeapon.mag, (bot.ammo[botWeapon] || 0) + 1);
+          if (bot.ammo[botWeapon] < resolvedWeapon.mag) {
             bot.reloadAt = now + weaponSettings.reloadMs;
-            bot.reloadWeapon = 'shotgun';
+            bot.reloadWeapon = botWeapon;
           } else {
             bot.reloadAt = 0;
             bot.reloadWeapon = '';
@@ -481,8 +487,8 @@ export class BotsService {
           dz: az * step,
           grounded: !bot.infectionAirborne && !bot.botAirborne,
           arenaLimit: this.room.world.geometry.ARENA_LIMIT,
-          followDrop: this.room.world.geometry.AUTHORED_HEIGHTFIELD?.size > 129 ? MAX_STEP_HEIGHT : GROUND_FOLLOW_DROP,
-          supportHeight: (x, z, y) => this.room.world.geometry.AUTHORED_HEIGHTFIELD?.size > 129 ? this.room.world.worldCollision.worldFootingHeight(x,z,y,y,false,bodyRadius) : this.room.world.geometry.worldSupportHeight(x, z, y, false, bodyRadius),
+          followDrop: usesLayeredNavigation(this.room.world) ? MAX_STEP_HEIGHT : GROUND_FOLLOW_DROP,
+          supportHeight: (x, z, y) => usesLayeredNavigation(this.room.world) ? this.room.world.worldCollision.worldFootingHeight(x,z,y,y,false,bodyRadius) : this.room.world.geometry.worldSupportHeight(x, z, y, false, bodyRadius),
           stepUpHeight: (x, z, y, maxStep) =>
             this.room.world.geometry.worldStepUpHeight(x, z, y, maxStep, bodyRadius),
           maxStepHeight: MAX_STEP_HEIGHT,
@@ -606,12 +612,13 @@ export class BotsService {
         goalX = goal.x;
         goalZ = goal.z;
         goalY = goal.y;
+        if (stopDistance <= 1 && Math.abs(goalY-bot.y) >= 0.35) stopDistance = Math.min(stopDistance, 0.25);
         if (goal.ladderDirX != null) {
           stopDistance = 0.1;
           if (Math.hypot(goalX - bot.x, goalZ - bot.z) < 1.4 && tryTraverse(goal.ladderDirX, goal.ladderDirZ))
             return true;
         }
-        if (Math.hypot(goalX - bot.x, goalZ - bot.z) <= stopDistance) return true;
+        if (Math.hypot(goalX - bot.x, goalZ - bot.z) <= stopDistance && Math.abs(goalY - bot.y) < 0.35) return true;
         if (mode === 'infection' && infectionAbilityActive(bot, now)) {
           const dx = goalX - bot.x,
             dz = goalZ - bot.z,
@@ -641,13 +648,13 @@ export class BotsService {
         }
         if (
           bot.routePath?.length &&
-          Math.hypot(goalX - (bot.routeGoalX || 0), goalZ - (bot.routeGoalZ || 0)) > 7
+          (Math.hypot(goalX - (bot.routeGoalX || 0), goalZ - (bot.routeGoalZ || 0)) > 7 || Math.abs(goalY - (bot.routeGoalY ?? goalY)) > 0.7)
         )
           bot.routePath = [];
         if (bot.routePath?.length) {
           while (
             bot.routePath.length &&
-            Math.hypot(bot.routePath[0].x - bot.x, bot.routePath[0].z - bot.z) < 0.65
+            Math.hypot(bot.routePath[0].x - bot.x, bot.routePath[0].z - bot.z) < 0.34 && Math.abs(bot.routePath[0].y - bot.y) < 0.35
           )
             bot.routePath.shift();
           if (bot.routePath.length) {
@@ -668,9 +675,10 @@ export class BotsService {
           if (!this.room.botNavigator.clear(bot, target)) {
             bot.routePath = this.room.botNavigator.route(bot, target, solidActors);
             bot.routeGoalX = goalX;
+            bot.routeGoalY = goalY;
             bot.routeGoalZ = goalZ;
             if (bot.routePath.length) {
-              const p = bot.routePath.find((p) => Math.hypot(p.x - bot.x, p.z - bot.z) > 0.65);
+              const p = bot.routePath.find((p) => Math.hypot(p.x - bot.x, p.z - bot.z) > 0.34 || Math.abs(p.y - bot.y) >= 0.35);
               if (p) {
                 const dx = p.x - bot.x,
                   dz = p.z - bot.z,
@@ -695,7 +703,8 @@ export class BotsService {
         let dx = targetX - bot.x,
           dz = targetZ - bot.z,
           d = Math.hypot(dx, dz);
-        if (d <= stopDistance) return true;
+        if (d <= stopDistance && Math.abs(goalY-bot.y)<0.35) return true;
+        if (d < 1e-5) return false;
         const effectiveSpeed = bot.ads
             ? speed * Math.max(0.5, Math.min(1.25, finiteNumber(resolvedWeapon.adsMoveSpeedScale, 1)))
             : speed,
@@ -792,20 +801,20 @@ export class BotsService {
         const visible = this.room.world.serverCollision.actorHasLineOfSight(bot, target);
         if (visible) bot.navUntil = 0;
         if (d > rules.reach * 0.75 || !visible || Math.abs(target.y - bot.y) > 1.25)
-          moveToward(target.x, target.z, rules.speed, 0.65);
+          moveToward(target.x, target.z, rules.speed * (profile.waveSpeedScale ?? 1), 0.65, target.y);
         if (
           d <= rules.reach &&
           Math.abs(target.y - bot.y) <= 1.25 &&
           visible &&
           now >= finiteNumber(bot.nextMeleeAt, 0)
         ) {
-          bot.nextMeleeAt = now + rules.attackMs;
+          bot.nextMeleeAt = now + rules.attackMs * (profile.waveDelayScale ?? 1);
           bot.attackAt = now;
           this.room.damage.damageHuman(
             targetEntry.socket,
             target,
             bot.id,
-            rules.damage,
+            rules.damage * (profile.waveDamageScale ?? 1),
             'zombie',
             {
               x: (dx / (d || 1)) * 1.4,
@@ -854,9 +863,10 @@ export class BotsService {
           botX: bot.x,
           botZ: bot.z,
           visible:
-            mode !== 'infection' ||
-            (d2 < 85 * 85 &&
-              (-Math.sin(bot.yaw) * dx - Math.cos(bot.yaw) * dz) / Math.max(0.01, Math.sqrt(d2)) > -0.25),
+            (mode !== 'infection' ||
+              (d2 < 85 * 85 &&
+                (-Math.sin(bot.yaw) * dx - Math.cos(bot.yaw) * dz) / Math.max(0.01, Math.sqrt(d2)) > -0.25)) &&
+            botCanNotice(profile, bot, dx, dz, id === bot.targetId && now - (bot.lastSeenAt || 0) <= 250),
         });
       };
       for (const h of humans) consider('human', h.target, h.socket);
@@ -872,7 +882,7 @@ export class BotsService {
           actor: bot,
           socket: null,
         };
-        if (nearest && nearest.d2 < 18 * 18 && nearest.d2 > 3 * 3) {
+        if (profile.equipmentEnabled !== false && nearest && nearest.d2 < 18 * 18 && nearest.d2 > 3 * 3) {
           bot.aimYaw = Math.atan2(-nearest.dx, -nearest.dz);
           bot.aimPitch = 0.05;
           this.room.infection.action(entry, 'frost', now);
@@ -888,7 +898,7 @@ export class BotsService {
             bot.moveFacingYaw ?? Math.atan2(-(goal.x - bot.x), -(goal.z - bot.z)),
             2.5 * dt,
           );
-          this.room.infection.claw(
+          if (profile.equipmentEnabled !== false) this.room.infection.claw(
             {
               actor: bot,
               socket: null,
@@ -918,7 +928,7 @@ export class BotsService {
       }
       if (!nearest) {
         bot.ads = false;
-        const memoryActive = bot.lastSeenAt && now - bot.lastSeenAt <= BOT_TARGET_MEMORY_MS;
+        const memoryActive = bot.lastSeenAt && now - bot.lastSeenAt <= (profile.targetMemoryMs ?? BOT_TARGET_MEMORY_MS);
         if (!memoryActive) {
           bot.targetId = '';
           bot.reactionReadyAt = 0;
@@ -928,13 +938,13 @@ export class BotsService {
         }
         const patrolSpeed = settings.movement.walkSpeed * 0.68 * profile.moveWalk;
         if (memoryActive) bot.patrolUntil = 0;
-        const remaining = Math.hypot(bot.patrolX - bot.x, bot.patrolZ - bot.z);
+        const remaining = Math.hypot(bot.patrolX - bot.x, (bot.patrolY ?? bot.y)-bot.y, bot.patrolZ - bot.z);
         if (remaining < bot.patrolBest - 0.5) {
           bot.patrolBest = remaining;
           bot.patrolProgressAt = now;
         }
-        const stalled = now - bot.patrolProgressAt >= BOT_PATROL_STALL_MS;
-        if (!memoryActive && (now >= finiteNumber(bot.patrolUntil, 0) || remaining < 1.2 || stalled)) {
+        const stalled = now - bot.patrolProgressAt >= BOT_PATROL_STALL_MS && now - (bot.lastMovedAt || 0) >= BOT_PATROL_STALL_MS;
+        if (!memoryActive && (now >= finiteNumber(bot.patrolUntil, 0) || (remaining < 1.2 && Math.abs((bot.patrolY ?? bot.y)-bot.y)<0.35) || stalled)) {
           let picked = false,
             bestNode = null;
           // Spread idle teammates over different destinations. A bot with a
@@ -957,8 +967,8 @@ export class BotsService {
             const node = flowNodes[nodeIndex],
               px = node.x,
               pz = node.z,
-              py = this.room.world.geometry.worldSupportHeight(px, pz, bot.y),
-              distance = Math.hypot(px - bot.x, pz - bot.z);
+              py = Number.isFinite(node.y) ? node.y : this.room.world.geometry.worldSupportHeight(px, pz, bot.y),
+              distance = Math.hypot(px - bot.x, py-bot.y, pz - bot.z);
             if (
               distance < 11 ||
               distance > 62 ||
@@ -972,11 +982,11 @@ export class BotsService {
             )
               continue;
             if (
-              !this.room.world.serverCollision.actorHasLineOfSight(bot, {
+              (Number.isFinite(node.y) ? !this.room.navigator.reachable(bot,{x:px,y:py,z:pz}) : !this.room.world.serverCollision.actorHasLineOfSight(bot, {
                 x: px,
                 y: py,
                 z: pz,
-              })
+              }))
             )
               continue;
             // Vary the next leg and discourage immediate A-B-A loops.
@@ -987,12 +997,14 @@ export class BotsService {
                 score,
                 nodeIndex,
                 px,
+                py,
                 pz,
               };
           }
           bot.previousPatrolNode = bot.patrolNodeIndex;
           if (bestNode) {
             bot.patrolX = bestNode.px;
+            bot.patrolY = bestNode.py;
             bot.patrolZ = bestNode.pz;
             bot.patrolNodeIndex = bestNode.nodeIndex;
             picked = true;
@@ -1021,6 +1033,7 @@ export class BotsService {
               )
             ) {
               bot.patrolX = px;
+              bot.patrolY = py;
               bot.patrolZ = pz;
               bot.patrolNodeIndex = -1;
               picked = true;
@@ -1029,16 +1042,25 @@ export class BotsService {
           if (!picked) bot.patrolNodeIndex = -1;
           // Allow enough time to walk the leg and detour. A blocked route
           // still expires promptly even if the destination is far away.
-          bot.patrolBest = Math.hypot(bot.patrolX - bot.x, bot.patrolZ - bot.z);
+          bot.patrolBest = Math.hypot(bot.patrolX - bot.x, (bot.patrolY ?? bot.y)-bot.y, bot.patrolZ - bot.z);
           bot.patrolProgressAt = now;
+          const verticalLeg = Math.abs((bot.patrolY ?? bot.y)-bot.y) > 0.65;
+          // A floor change can require walking away from its final x/z to use
+          // a staircase. Allow for the routed distance instead of the straight-line gap.
+          const path = verticalLeg ? this.room.navigator.route(bot,{x:bot.patrolX,y:bot.patrolY,z:bot.patrolZ}) : [];
+          const routedDistance = path.reduce((sum,p,i)=> {
+            const prev=i?path[i-1]:bot;
+            return sum+Math.hypot(p.x-prev.x,p.y-prev.y,p.z-prev.z);
+          },0);
           bot.patrolUntil =
-            now + Math.min(BOT_PATROL_MAX_MS, 1500 + (1250 * bot.patrolBest) / Math.max(0.1, patrolSpeed));
+            now + Math.min(BOT_PATROL_MAX_MS, 1500 + (1250 * Math.max(bot.patrolBest,routedDistance)) / Math.max(0.1, patrolSpeed));
         }
         const goalX = memoryActive ? finiteNumber(bot.lastKnownX, bot.x) : finiteNumber(bot.patrolX, bot.x),
           goalZ = memoryActive ? finiteNumber(bot.lastKnownZ, bot.z) : finiteNumber(bot.patrolZ, bot.z),
-          distance = Math.hypot(goalX - bot.x, goalZ - bot.z),
+          goalY = memoryActive ? finiteNumber(bot.lastKnownY, bot.y) : finiteNumber(bot.patrolY, bot.y),
+          distance = Math.hypot(goalX - bot.x, goalY-bot.y, goalZ - bot.z),
           speed = memoryActive ? settings.movement.runSpeed * 0.72 * profile.moveWalk : patrolSpeed;
-        if (distance > 0.65) moveToward(goalX, goalZ, speed, 0.65);
+        if (distance > 0.65) moveToward(goalX, goalZ, speed, 0.65, goalY);
         else if (memoryActive) {
           bot.lastSeenAt = 0;
           bot.lastSeenTargetId = '';
@@ -1083,7 +1105,7 @@ export class BotsService {
           d > 16
             ? settings.movement.runSpeed * profile.moveRun
             : settings.movement.walkSpeed * profile.moveWalk;
-        moveToward(target.x, target.z, speed, role.preferred);
+        moveToward(target.x, target.z, speed, role.preferred, target.y);
       } else if (role.retreatBelow && d < role.retreatBelow) {
         moveToward(bot.x - ux * 6, bot.z - uz * 6, settings.movement.walkSpeed * profile.moveWalk, 0.5);
       } else if (profile.strafe > 0 && d <= role.engage) {
@@ -1131,9 +1153,11 @@ export class BotsService {
               actor && actor !== bot && actor.hp > 0 && normalizeTeam(actor.team) === normalizeTeam(bot.team),
           );
       if (
+        profile.equipmentEnabled !== false &&
         !bot.traversal &&
         !bot.ladder &&
         now >= finiteNumber(bot.nextEquipmentAt, 0) &&
+        now >= finiteNumber(bot.equipmentDisruptedUntil, 0) &&
         now >= finiteNumber(bot.reactionReadyAt, 0) &&
         !bot.reloadAt &&
         now >= finiteNumber(bot.combatRecoverUntil, 0)
@@ -1200,7 +1224,7 @@ export class BotsService {
       }
       const tolerance = botAimToleranceRadians(profile, bot.ads),
         automatic = !!resolvedWeapon.automatic;
-      const reloadAllowsFire = !bot.reloadAt || (botWeapon === 'shotgun' && (bot.ammo.shotgun || 0) > 0);
+      const reloadAllowsFire = !bot.reloadAt || (weaponFamily(botWeapon) === 'shotgun' && (bot.ammo[botWeapon] || 0) > 0);
       if (
         (mode !== 'infection' || now >= (bot.infectionReadyAt || 0)) &&
         !bot.traversal &&
@@ -1210,7 +1234,7 @@ export class BotsService {
         now >= finiteNumber(bot.reactionReadyAt, 0) &&
         now >= finiteNumber(bot.combatRecoverUntil, 0) &&
         aimError <= tolerance &&
-        (!['sniper', 'battleRifle'].includes(botWeapon) || bot.ads) &&
+        (!['sniper', 'battleRifle'].includes(weaponFamily(botWeapon)) || bot.ads) &&
         now >= finiteNumber(bot.nextShotAt, 0) &&
         now >= finiteNumber(bot.burstPauseUntil, 0)
       ) {
@@ -1218,7 +1242,7 @@ export class BotsService {
           startReload(bot, botWeapon, weaponSettings);
           continue;
         }
-        if (botWeapon === 'shotgun' && bot.reloadAt) {
+        if (weaponFamily(botWeapon) === 'shotgun' && bot.reloadAt) {
           bot.reloadAt = 0;
           bot.reloadWeapon = '';
         }
@@ -1249,9 +1273,9 @@ export class BotsService {
             false,
             {},
           ),
-          skillSpread = botAimNoiseRadians(profile, bot.ads) * 0.18,
+          skillSpread = profile.shotScatterDeg ? (profile.shotScatterDeg * 2 * Math.PI) / 180 : botAimNoiseRadians(profile, bot.ads) * 0.18,
           pellets = Math.max(1, Math.floor(resolvedWeapon.pellets || 1)),
-          shotgunPattern = botWeapon === 'shotgun' || botWeapon === 'semiShotgun',
+          shotgunPattern = weaponFamily(botWeapon) === 'shotgun' || weaponFamily(botWeapon) === 'semiShotgun',
           baseYaw = normalizeAngle(bot.aimYaw + (Math.random() - 0.5) * skillSpread),
           basePitch = clamp(bot.aimPitch + (Math.random() - 0.5) * skillSpread * 0.65, -1.2, 1.2),
           patternRotation = Math.random() * Math.PI * 2;
@@ -1311,7 +1335,7 @@ export class BotsService {
         if (automatic) {
           bot.burstShotsLeft = Math.max(0, Math.floor(finiteNumber(bot.burstShotsLeft, 1)) - 1);
           if (bot.burstShotsLeft <= 0) bot.burstPauseUntil = now + botBurstPause(profile);
-        }
+        } else if (profile.singleShotPause) bot.burstPauseUntil = now + botBurstPause(profile);
       }
     }
     for (const bot of this.room.bots || []) this.room.history.recordCombatPose(bot, now);
