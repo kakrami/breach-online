@@ -24,6 +24,12 @@ export function createAuthoredServerCollision(world) {
     naturalGroundBase,
   } = world;
 
+  // Game-design categories, deliberately unrelated to a physical material model.
+  const permeableRoles = new Set(['wall', 'industrialPanel', 'habitatPanel', 'woodShutter', 'breakableFence', 'breakableCrate']);
+  const arcadePanelKey = (o) =>
+    o.type === 'box' && permeableRoles.has(o.role)
+      ? [o.role,o.x,o.z,o.w,o.d,o.minY,o.maxY,o.rot||0,o.breakableId||''].join(':')
+      : null;
   const CELL_SIZE = 8;
   const CELL_HEIGHT = 3;
   const WORLD_PROJECTILE_OBSTACLES = [
@@ -292,7 +298,7 @@ export function createAuthoredServerCollision(world) {
     return null;
   }
 
-  function segmentFirstObstacleT(x1, y1, z1, x2, y2, z2, radius = 0, anyHit = false) {
+  function segmentFirstObstacleT(x1, y1, z1, x2, y2, z2, radius = 0, anyHit = false, arcadeQuery = null) {
     const r = Math.max(0, finite(radius, 0)),
       minX = Math.min(x1, x2) - r,
       maxX = Math.max(x1, x2) + r,
@@ -308,7 +314,7 @@ export function createAuthoredServerCollision(world) {
     const minCZ = Math.floor(minZ / CELL_SIZE),
       maxCZ = Math.floor(maxZ / CELL_SIZE);
     const stamp = ++queryId;
-    let best = null;
+    let best = null, bestKey = null;
     for (let cx = minCX; cx <= maxCX; cx++) {
       let loZ = minCZ,
         hiZ = maxCZ;
@@ -340,6 +346,8 @@ export function createAuthoredServerCollision(world) {
             )
               continue;
             const obstacle = entry.obstacle;
+            const arcadeKey=arcadeQuery ? arcadePanelKey(obstacle) : null;
+            if(arcadeKey && arcadeKey===arcadeQuery?.skipKey)continue;
             let t = null;
             if (obstacle.type === 'box')
               t = segmentOrientedBoxFirstT(x1, y1, z1, x2, y2, z2, obstacle, entry.baseY, entry.maxY, r);
@@ -374,12 +382,14 @@ export function createAuthoredServerCollision(world) {
                 entry.maxY + r,
               );
             if (t == null) continue;
-            if (anyHit || t === 0) return t;
-            if (best == null || t < best) best = t;
+            if (!arcadeQuery && (anyHit || t === 0)) return t;
+            if (best == null || t < best || (t===best && !arcadeKey && bestKey)) {
+              best=t; bestKey=arcadeKey;
+            }
           }
         }
     }
-    return best;
+    return arcadeQuery && best!=null ? {t:best,coverKey:bestKey} : best;
   }
 
   function segmentTerrainFirstT(x1, y1, z1, x2, y2, z2, sampleStep = 0.04, radius = 0) {
@@ -417,6 +427,15 @@ export function createAuthoredServerCollision(world) {
     if (obstacle == null) return terrain;
     if (terrain == null) return obstacle;
     return Math.min(obstacle, terrain);
+  }
+
+  // Only the FMJ perk asks this query. Other collision/visibility queries
+  // are completely unchanged. Terrain and untagged geometry are hard stops.
+  function segmentFirstArcadeCoverHit(x1,y1,z1,x2,y2,z2,radius=0,skipKey=null) {
+    const obstacle=segmentFirstObstacleT(x1,y1,z1,x2,y2,z2,radius,false,{skipKey});
+    const terrain=segmentTerrainFirstT(x1,y1,z1,x2,y2,z2,0.04,radius);
+    if(terrain!=null&&(!obstacle||terrain<=obstacle.t))return {t:terrain,coverKey:null};
+    return obstacle;
   }
 
   function segmentFirstWorldOcclusionT(x1, y1, z1, x2, y2, z2) {
@@ -467,6 +486,7 @@ export function createAuthoredServerCollision(world) {
     projectileSegmentHitZone,
     segmentFirstObstacleT,
     segmentFirstWorldHitT,
+    segmentFirstArcadeCoverHit,
     segmentFirstWorldOcclusionT,
     blastHasLineOfSight,
     segmentHitsObstacle,

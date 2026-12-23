@@ -2,6 +2,7 @@ import { damageDetailsAlong } from './mapDetails.js';
 import { bossWeakpointActive, BOSS_WEAKPOINT } from '../moon-boss-rules.js';
 import {
   normalizeWeaponAttachments,
+  ATTACHMENTS,
   resolveWeaponSpec,
   weaponDamageAtDistance,
   weaponZoneDamageScale,
@@ -60,6 +61,7 @@ export class ProjectilesService {
         suppressed: normalizedAttachments.muzzle === 'suppressor',
         hand: hand === 'left' ? 'left' : hand === 'right' ? 'right' : '',
         penetrationEnergy: 1,
+        gameCoverKey: null,
         targetRewindMs: clamp(finiteNumber(targetRewindMs, 0), 0, MAX_TARGET_REWIND_MS),
         gravity: modGravity(Math.max(0, finiteNumber(weaponSpec.projectileGravity, 0)), {
           mod,
@@ -179,15 +181,15 @@ export class ProjectilesService {
             ended = true;
             break;
           }
-          const worldT = this.room.world.serverCollision.segmentFirstWorldHitT(
-            previousX,
-            previousY,
-            previousZ,
-            segmentEndX,
-            segmentEndY,
-            segmentEndZ,
-            bullet.projectileRadius,
+          const coverPerk=bullet.attachments.magazine==='fmj' && !bullet.explosionRadius;
+          const collision=this.room.world.serverCollision;
+          const coverHit=coverPerk && collision.segmentFirstArcadeCoverHit?.(
+            previousX,previousY,previousZ,segmentEndX,segmentEndY,segmentEndZ,
+            bullet.projectileRadius,bullet.gameCoverKey,
           );
+          const worldT=coverPerk&&collision.segmentFirstArcadeCoverHit
+            ? (coverHit?.t ?? null)
+            : collision.segmentFirstWorldHitT(previousX,previousY,previousZ,segmentEndX,segmentEndY,segmentEndZ,bullet.projectileRadius);
           let nearest = null;
           const consider = (kind, target, socket = null) => {
             const collisionTarget = {
@@ -274,6 +276,15 @@ export class ProjectilesService {
                   y: bullet.y,
                   z: bullet.z,
                 });
+              // One explicitly categorized game panel can be passed, with a flat
+              // damage tradeoff. Ignore that same panel for this shot only.
+              if(coverPerk && !bullet.gameCoverKey && coverHit?.coverKey &&
+                bullet.penetrationEnergy*ATTACHMENTS.fmj.coverPassScale>=MIN_PLAYER_PENETRATION_ENERGY) {
+                bullet.gameCoverKey=coverHit.coverKey;
+                bullet.penetrationEnergy*=ATTACHMENTS.fmj.coverPassScale;
+                if(worldT>=1)segmentDone=true;
+                continue;
+              }
               this.endBullet(id, 'world');
               ended = true;
               break;
@@ -435,8 +446,7 @@ export class ProjectilesService {
 
           // Every firearm uses the same player-penetration model. Energy loss is
           // determined by the weapon, never by the victim's remaining HP. World
-          // geometry still hard-stops projectiles; material penetration is a
-          // separate feature and intentionally remains disabled here.
+          // geometry is resolved independently by the optional arcade cover perk.
           const retention = clamp(
             finiteNumber(resolveWeaponSpec(bullet.weapon, bullet.attachments)?.playerPenetrationRetention, 0),
             0,

@@ -12,6 +12,8 @@ export const BUILDING_ASSETS = Object.freeze({
   garage: { label: 'Garage', w: 18, d: 12, levels: 1, floorH: 3.8, style: 'industrial', balcony: 0 },
   warehouse: { label: 'Warehouse', w: 28, d: 20, levels: 2, floorH: 3.6, style: 'warehouse', balcony: 2 },
   office: { label: 'Office', w: 20, d: 16, levels: 4, floorH: 3.15, style: 'office', balcony: 3.5, tall: true },
+  cottage: { label: 'Cottage', w: 14, d: 10, levels: 1, floorH: 3.1, style: 'stone', balcony: 0 },
+  station: { label: 'Service station', w: 16, d: 12, levels: 1, floorH: 3.6, style: 'utility', balcony: 0 },
   apartment: {
     label: 'Apartment',
     w: 22,
@@ -61,6 +63,9 @@ export const PROP_ASSETS = Object.freeze({
   lowwall: { label: 'Low Wall', w: 10, d: 1.5, h: 1.6 },
   pillar: { label: 'Pillar', w: 3, d: 3, h: 6 },
   container: { label: 'Container', w: 12, d: 5, h: 4.8 },
+  sedan: { label: 'Parked sedan', w: 4.5, d: 1.9, h: 1.48 },
+  pickup: { label: 'Pickup truck', w: 5.2, d: 2.05, h: 1.83 },
+  deliveryVan: { label: 'Delivery van', w: 5.1, d: 2.05, h: 2.42 },
   car: { label: 'Burnt Car', w: 4.4, d: 2, h: 1.35 },
   bus: { label: 'Burnt Bus', w: 10.5, d: 2.5, h: 2.95 },
   brokenwall: { label: 'Broken Wall', w: 8, d: 0.7, h: 2.15 },
@@ -342,7 +347,7 @@ export const OBJECT_LIBRARY = Object.freeze([
     type: 'prop',
     kind: 'burntCar',
     ...PROP_ASSETS.car,
-    label: 'Car',
+    label: 'Burnt car',
   },
   {
     key: 'container',

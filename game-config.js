@@ -1,6 +1,6 @@
-export const APP_VERSION = '4.14.26';
-export const BUILD_ID = '20261223T024323Z';
-export const PROTOCOL_VERSION = 120;
+export const APP_VERSION = '4.14.27';
+export const BUILD_ID = '20261223T045112Z';
+export const PROTOCOL_VERSION = 121;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
 export const MAX_BOTS_PER_TEAM = 8;
@@ -322,6 +322,18 @@ export const ATTACHMENTS = Object.freeze({
       semiShotgun: 4,
       sniper: 2,
     }),
+  }),
+  fmj: Object.freeze({
+    id: 'fmj',
+    slot: 'magazine',
+    name: 'FMJ',
+    short: 'FMJ',
+    compatible: Object.freeze(['battleRifle', 'pistol', 'assault', 'ump', 'machineGun', 'sniper']),
+    mods: Object.freeze({}),
+    // Abstract Breach perk: one eligible authored panel per shot.
+    coverPass: true,
+    coverPassScale: 0.60,
+    description: 'Passes one light cover panel; reduced damage afterward.',
   }),
   fastMag: Object.freeze({
     id: 'fastMag',

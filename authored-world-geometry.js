@@ -394,7 +394,6 @@ export function createAuthoredWorldGeometry(def = {}) {
   const COMBAT_FLOW_NODES = Object.freeze(sanitizeFlow(def?.combatFlowNodes).map((p) => Object.freeze(p)));
 
   const SUPPORT_CONTACT_RADIUS = 0.075;
-  const CEILING_HEAD_RADIUS = 0.22;
 
   function terrainStampWeight(m, x, z) {
     const r = Math.max(2, m.radius),
@@ -640,6 +639,67 @@ export function createAuthoredWorldGeometry(def = {}) {
     } else if(kind==='breakableCrate'||kind==='breakableFence'){
       addBox(kind,0,0,o.w,o.d,base,base+o.h,{supportTop:false});
       parts[parts.length-1].breakableId='cover-'+o.id;
+    } else if (['sedan','pickup','deliveryVan'].includes(kind)) {
+      // Parked civilian vehicle. Collision and visual mesh use the same compound body:
+      // four real wheel volumes, separated body/cab, roof, hood, and external trim.
+      const sedan=kind==='sedan', pickup=kind==='pickup', van=kind==='deliveryVan';
+      const skin=sedan?'carPaintBlue':pickup?'carPaintRed':'carPaintWhite';
+      const long=(u,v)=>longX?[u,v]:[v,u];
+      const part=(role,u,v,l,w,lo,hi,flags={})=>addBox(role,...long(u*length,v*width),...boxDims(l*length,w*width),base+o.h*lo,base+o.h*hi,flags);
+      const visual={playerSolid:false,projectileSolid:false,supportTop:false};
+      // Smooth visible glass matches the stepped conservative collision volume.
+      function glazedCabin(u0,l0,w0,u1,l1,w1,lo,hi,steps){
+        const start=parts.length;
+        for(let i=0;i<steps;i++){
+          const t=i/steps;
+          part('carGlass',u0+(u1-u0)*t,0,l0+(l1-l0)*t,w0+(w1-w0)*t,lo+(hi-lo)*t,lo+(hi-lo)*(i+1)/steps);
+          parts.at(-1).hideRender=true;
+          parts.at(-1).smoothSlice=true;
+        }
+        const ring=(u,l,w,h)=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,z])=>{
+          const q=toWorld(...long((u+x*l/2)*length,z*w*width/2));
+          return [q.x,base+o.h*h,q.z];
+        });
+        parts[start].smoothVisual={vertices:[...ring(u0,l0,w0,lo),...ring(u1,l1,w1,hi)],faces:[[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7],[4,5,6,7]]};
+      }
+      const wheelH=sedan?.42:pickup?.43:.32;
+      for(const sx of [-1,1])for(const sz of [-1,1]){
+        part('intactWheel',sx*.31,sz*.43,.16,.14,0,wheelH,{supportTop:false});
+        parts.at(-1).wheelAxis=longX?'z':'x';
+      }
+      const bumperTop=sedan?.36:pickup?.34:.26;
+      const belt=sedan?.58:pickup?.54:.43;
+      part('carDarkTrim',0,0,.95,.91,wheelH*.36,bumperTop);
+      part(skin,0,0,.93,.88,bumperTop,belt);
+      if(sedan){
+        // Shallow hood, rear deck, tapered glazed cabin and contrasting roof.
+        part(skin,-.36,0,.22,.82,belt,belt+.025);
+        part(skin,.37,0,.20,.82,belt,belt+.025);
+        glazedCabin(-.01,.49,.74,.008,.30,.64,belt,belt+.36,5);
+        part(skin,.008,0,.30,.64,belt+.36,1);
+      }else if(pickup){
+        // Tall cab and recognizable separate lower cargo bed with raised rails.
+        glazedCabin(-.16,.43,.78,-.135,.36,.73,belt,.945,4);
+        part(skin,-.135,0,.36,.73,.945,1);
+        part('carDarkTrim',.26,0,.42,.77,belt,belt+.04);
+        for(const sign of [-1,1])part(skin,.26,sign*.39,.42,.10,belt,belt+.17);
+        part(skin,.46,0,.045,.87,belt,belt+.17);
+      }else if(van){
+        // Box van with high cargo shell, distinct glazed driver's cab and short hood.
+        part(skin,.18,0,.59,.87,belt,.96);
+        part('carDarkTrim',.18,0,.55,.8,.96,1);
+        glazedCabin(-.26,.31,.78,-.21,.24,.77,belt,belt+.43,4);
+        part(skin,-.21,0,.24,.77,belt+.43,.90);
+      }
+      // Small light modules, grille, number plate, side mirrors and door seams; all attached to body.
+      for(const sign of [-1,1]){
+        part('carHeadlight',-.468,sign*.29,.034,.19,bumperTop+.025,belt-.01,visual);
+        part('carTailLight',.468,sign*.3,.034,.16,bumperTop+.02,belt-.02,visual);
+        part('carDarkTrim',-.17,sign*.477,.055,.095,belt+.012,belt+.08,visual);
+        part('carDarkTrim',.03,sign*.443,.012,.01,bumperTop+.04,belt-.025,visual);
+      }
+      part('carDarkTrim',-.478,0,.015,.33,bumperTop+.035,belt-.035,visual);
+      part('carPlate',.48,0,.016,.27,bumperTop+.025,bumperTop+.065,visual);
     } else if (kind === 'burntCar' || kind === 'burntBus') {
       const bus = kind === 'burntBus',
         [bw, bd] = boxDims(length * 0.96, width * 0.94),
@@ -866,6 +926,52 @@ export function createAuthoredWorldGeometry(def = {}) {
   }
 
   function buildingWallOpenings(b, level, side) {
+    const width=side==='front'||side==='back'?b.w:b.d, front=side==='front', rear=side==='back';
+    const opening=(u,w,bottom,top,kind='window')=>({u,w,bottom,top:Math.min(b.floorH-.36,top),kind});
+    const a=b.archetype;
+    // Each asset has a distinct facade and entry layout, not merely a material swap.
+    if(a==='warehouse'||a==='garage'){
+      if(level===0&&(front||rear)){
+        if(a==='garage'&&front)return [opening(0,width*.62,0,b.floorH-.42,'door')];
+        if(front)return [-.27,.27].map(f=>opening(width*f,Math.min(5.2,width*.38),0,b.floorH-.44,'door'));
+        return [opening(0,2.5,0,2.55,'door')];
+      }
+      const clerestory=[-.30,0,.30].map(f=>opening(width*f,Math.min(2.2,width*.22),Math.min(1.35,b.floorH*.47),b.floorH-.46));
+      if(front&&level>0&&b.balcony>0)return clerestory.filter(o=>o.u!==0).concat([opening(0,2.4,0,2.54,'door')]);
+      return clerestory;
+    }
+    if(a==='shop'||a==='station'){
+      if(level===0&&front)return [opening(0,Math.min(2.6,width*.24),0,2.6,'door'),...[-.29,.29].map(f=>opening(width*f,width*.28,.63,2.64))];
+      if(level===0&&rear)return [opening(width*.22,2,0,2.55,'door'),opening(-width*.20,2.0,.83,2.53)];
+      if(level===0)return [opening(0,Math.min(2.0,width*.30),.83,2.55)];
+    }
+    if(a==='cottage'){
+      if(front)return [opening(0,2.0,0,2.5,'door'),...[-.28,.28].map(f=>opening(width*f,Math.min(1.6,width*.22),.85,2.4))];
+      if(rear)return [opening(width*.24,1.65,0,2.45,'door'),opening(-width*.24,1.7,.85,2.4)];
+      return [opening(0,1.7,.85,2.4)];
+    }
+    if(a==='office'){
+      const windows=[-.34,-.115,.115,.34].map(f=>opening(width*f,Math.min(2.8,width*.185),.79,2.57));
+      if(front)return windows.filter(w=>Math.abs(w.u)>width*.2).concat([opening(0,Math.min(3.2,width*.24),0,2.54,'door')]);
+      return windows;
+    }
+    if(a==='rowhouse'){
+      if(level===0&&front)return [-.27,.27].map(f=>opening(width*f,Math.min(1.9,width*.19),0,2.5,'door')).concat([opening(0,Math.min(2.1,width*.23),.83,2.5)]);
+      if(level===0&&rear)return [opening(-width*.23,1.85,0,2.5,'door'),opening(width*.24,1.7,.85,2.47)];
+    }
+    if(a==='barracks'){
+      if(level===0&&(front||rear))return [opening(0,2.6,0,2.56,'door'),...[-.3,.3].map(f=>opening(width*f,2.15,.88,2.48))];
+      if(!front&& !rear)return [-.26,.26].map(f=>opening(width*f,Math.min(2.0,width*.24),.9,2.48));
+    }
+    if(a==='apartment'&&level===0&&(front||rear)){
+      return [opening(0,2.6,0,2.54,'door'),...[-.32,.32].map(f=>opening(width*f,2.15,.78,2.54))];
+    }
+    if(a==='tower'){
+      if(level===0&&front)return [opening(0,2.2,0,2.55,'door')];
+      const towerWindows=[-.25,.25].map(f=>opening(width*f,Math.min(1.7,width*.20),.83,2.48));
+      if(front&&level>0&&b.balcony>0)towerWindows.push(opening(0,2.1,0,2.5,'door'));
+      return towerWindows;
+    }
     const windowBottom = 0.78,
       windowTop = Math.min(b.floorH - 0.38, 2.62),
       windows = [];
@@ -1240,6 +1346,33 @@ export function createAuthoredWorldGeometry(def = {}) {
       addWallZ(b.x + b.w / 2 - t / 2, level, 'right');
     }
 
+    // Ground-level interiors match the intended use. All partitions contain wide
+    // permanent entrances and keep the common stair and balcony connections clear.
+    const typ=b.archetype;
+    if(['cottage','shop','garage','station','warehouse','office','barracks','rowhouse','apartment'].includes(typ)){
+      const dividerZ=b.z+b.d*(levels===1?.16:.04), gap=Math.min(2.6,b.w*.29);
+      const floorHeight=Math.min(2.65,b.floorH-.30);
+      const divide=(x,w)=>addBox(parts,'wall',x,dividerZ,w,.24,base,base+floorHeight);
+      if(typ==='cottage'||typ==='shop'||typ==='station'){
+        // Reception/front room and rear storage/private living area.
+        const left=(b.w-gap)/2-t;
+        if(left>.5){divide(b.x-gap/2-left/2,left);divide(b.x+gap/2+left/2,left);}
+      }else if(typ==='rowhouse'){
+        // Dividing wall creates two front rooms with an open connecting passage.
+        const split=Math.min(b.d*.22,2.4);
+        addBox(parts,'wall',b.x,b.z-b.d*.28,.25,split,base,base+floorHeight);
+      }else if(typ==='office'||typ==='barracks'||typ==='apartment'){
+        // Reception/core enclosure along one side; leave a wide center route.
+        const span=Math.min(b.d*.30,3.6), x=b.x-b.w*.32;
+        addBox(parts,'wall',x,b.z-b.d*.18,.25,span,base,base+floorHeight);
+        addBox(parts,'wall',x,b.z+b.d*.22,.25,span*.60,base,base+floorHeight);
+      }else if(typ==='warehouse'||typ==='garage'){
+        // Service bay or loading hall with shallow flanking storage sections,
+        // while the long center aisle and all loading doors remain open.
+        const span=Math.min(b.d*.27,4.2), w=Math.min(b.w*.19,2.6);
+        for(const sign of [-1,1]) addBox(parts,'wall',b.x+sign*(b.w/2-t-w*.5),dividerZ,w,.25,base,base+floorHeight);
+      }
+    }
     for (let floorLevel = 1; floorLevel < levels; floorLevel++) {
       const floorY = base + floorLevel * b.floorH,
         hole = plan.holes[floorLevel - 1],
@@ -1345,6 +1478,40 @@ export function createAuthoredWorldGeometry(def = {}) {
     addBox(parts, 'roof', b.x, b.z, b.w + 0.04, b.d + 0.04, roofY - 0.2, roofY, { supportTop: true });
     supports.push({ type: 'rect', x: b.x, z: b.z, w: b.w, d: b.d, y: roofY });
     horizontalSolids.push({ x: b.x, z: b.z, w: b.w, d: b.d, bottomY: roofY - 0.2, topY: roofY });
+    // Distinct rooflines and eaves are visibly separate building shapes.
+    // Keep the main roof walkable and all permanent ladder attachment heights unchanged.
+    if (typ==='cottage'){
+      const ridge=Math.min(1.35,b.floorH*.38), slices=10;
+      // Solid terraced roof, approximating a pitched outline with common block geometry.
+      const first=parts.length;
+      for(let i=0;i<slices;i++){
+        const z=b.z-b.d/2+b.d*(i+.5)/slices, rise=ridge*(1-Math.abs((i+.5)/slices*2-1));
+        const w=b.w+.30,d=b.d/slices+.025;
+        addBox(parts,'roofPitch',b.x,z,w,d,roofY,roofY+rise,{playerSolid:true,projectileSolid:true,supportTop:true});
+        parts.at(-1).hideRender=true;
+        parts.at(-1).smoothSlice=true;
+        supports.push({type:'rect',x:b.x,z,w,d,y:roofY+rise,role:'roof'});
+        horizontalSolids.push({x:b.x,z,w,d,bottomY:roofY,topY:roofY+rise});
+      }
+      const x0=b.x-(b.w+.30)/2,x1=b.x+(b.w+.30)/2,z0=b.z-b.d/2,z1=b.z+b.d/2;
+      parts[first].smoothVisual={vertices:[[x0,roofY,z0],[x1,roofY,z0],[x0,roofY+ridge,b.z],[x1,roofY+ridge,b.z],[x0,roofY,z1],[x1,roofY,z1]],faces:[[0,1,3,2],[2,3,5,4],[0,2,4],[1,5,3]]};
+    }else if(typ==='shop'||typ==='station'){
+      // Awning is visible architectural trim over the front entrance (headroom above 2 m).
+      const awning=Math.min(2.0,b.d*.18), y=base+Math.min(2.68,b.floorH-.28);
+      const z=b.z-b.d/2-awning/2,w=b.w+.16;
+      addBox(parts,'awning',b.x,z,w,awning,y,y+.16,{playerSolid:true,projectileSolid:true,supportTop:true});
+      supports.push({type:'rect',x:b.x,z,w,d:awning,y:y+.16,role:'roof'});
+      horizontalSolids.push({x:b.x,z,w,d:awning,bottomY:y,topY:y+.16});
+    }else if(typ==='warehouse'||typ==='garage'){
+      addBox(parts,'roof',b.x,b.z,b.w+.30,b.d+.30,roofY-.16,roofY,{supportTop:false});
+    }else if(typ==='office'||typ==='tower'){
+      // Small rooftop mechanical penthouse, leaving the edge and ladder exit open.
+      addBox(parts,'wall',b.x,b.z+b.d*.10,b.w*.25,b.d*.25,roofY,roofY+Math.min(1.8,b.floorH*.55));
+      const top=roofY+Math.min(1.8,b.floorH*.55),z=b.z+b.d*.10,w=b.w*.28,d=b.d*.28;
+      addBox(parts,'roof',b.x,z,w,d,top,top+.15,{supportTop:true});
+      supports.push({type:'rect',x:b.x,z,w,d,y:top+.15,role:'roof'});
+      horizontalSolids.push({x:b.x,z,w,d,bottomY:top,topY:top+.15});
+    }
     if (b.tall) {
       const py = roofY;
       addBox(parts, 'rail', b.x, b.z - b.d / 2 + 0.1, b.w, 0.2, py, py + 0.55, {});
@@ -1430,7 +1597,11 @@ export function createAuthoredWorldGeometry(def = {}) {
       };
     return {
       ...g,
-      parts: g.parts.map((p) => transformRect(p, b)),
+      parts: g.parts.map((p) => {
+        const out=transformRect(p,b);
+        if(p.smoothVisual)out.smoothVisual={...p.smoothVisual,vertices:p.smoothVisual.vertices.map(([x,y,z])=>{const q=rotatePoint(x,z,b.x,b.z,b.rot);return [q.x,y,q.z];})};
+        return out;
+      }),
       supports: g.supports.map((s) => (s.type === 'ramp' ? transformRamp(s, b) : transformRect(s, b))),
       horizontalSolids: g.horizontalSolids.map((s) => transformRect(s, b)),
       playerRamps: g.playerRamps.map((r) => transformRamp(r, b)),
@@ -1842,31 +2013,10 @@ export function createAuthoredWorldGeometry(def = {}) {
     return best;
   }
 
-  function resolveCeilingCollision(
-    previousY,
-    nextY,
-    x,
-    z,
-    playerHeight = PLAYER_HEIGHT,
-    playerRadius = PLAYER_RADIUS,
-  ) {
-    if (nextY <= previousY) return { y: nextY, hit: false };
-    const newHead = nextY + playerHeight,
-      r = Math.max(0, Math.min(playerRadius, CEILING_HEAD_RADIUS) - 0.01);
-    let resolved = nextY,
-      hit = false;
-    for (const s of BUILDING_HORIZONTAL_SOLIDS) {
-      if (!circleTouchesOrientedRect(x, z, r, s)) continue;
-      // If the feet are still below the slab, any upward head penetration is a
-      // ceiling hit. This also repairs a missed prior frame instead of letting the
-      // player oscillate through the underside. The smaller head probe prevents
-      // full-body-radius snagging at open stair/roof edges.
-      if (previousY < s.bottomY - 0.01 && newHead >= s.bottomY - 0.018) {
-        resolved = Math.min(resolved, s.bottomY - playerHeight - 0.012);
-        hit = true;
-      }
-    }
-    return { y: resolved, hit };
+  // Compatibility API for authored geometry previews. Match movement uses
+  // its own live collision index (including destroyed props).
+  function resolveCeilingCollision(previousY, nextY, x, z, playerHeight = PLAYER_HEIGHT, playerRadius = PLAYER_RADIUS) {
+    return ladderCollision.resolveCeilingCollision(previousY, nextY, x, z, playerHeight, playerRadius);
   }
   const ladderWorld = {
     ARENA_LIMIT,

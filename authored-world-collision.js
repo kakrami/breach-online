@@ -187,6 +187,35 @@ export function createAuthoredWorldCollision(world) {
     return null;
   }
 
+  // Sweep the top of the same collision capsule used for horizontal movement.
+  // The spatial index contains every currently solid prop, including authored
+  // roof slabs, beams, container shells and dynamically destroyed cover.
+  function resolveCeilingCollision(previousY, nextY, x, z, height = PLAYER_HEIGHT, radius = PLAYER_RADIUS) {
+    if (!(nextY > previousY)) return { y: nextY, hit: false };
+    const r = Math.max(0.001, radius - HORIZONTAL_SKIN),
+      newHead = nextY + height;
+    let y = nextY, hit = false;
+    const seen = new Set();
+    for (let cx = Math.floor((x - r) / CELL_SIZE); cx <= Math.floor((x + r) / CELL_SIZE); cx++)
+      for (let cz = Math.floor((z - r) / CELL_SIZE); cz <= Math.floor((z + r) / CELL_SIZE); cz++)
+        for (let cy = Math.floor((previousY + 0.01) / CELL_HEIGHT); cy <= Math.floor((newHead + 0.012) / CELL_HEIGHT); cy++) {
+          for (const { collider: c, bounds: b } of grid.get(keyFor(cx, cy, cz)) || []) {
+            if (seen.has(c)) continue;
+            seen.add(c);
+            // A ceiling is the underside of a solid above the feet. A slab
+            // supporting the player, or a wall whose base is below them, is
+            // not an overhead surface. The overlap case repairs small
+            // existing penetrations when a jump begins near an underside.
+            if (c.type !== 'box' && c.type !== 'round') continue;
+            if (!(b.minY > previousY + 0.01 && b.minY <= newHead + 0.012)) continue;
+            if (c.type === 'box' ? !circleTouchesColliderBox(c, x, z, r) : Math.hypot(x-c.x,z-c.z) >= c.r+r) continue;
+            y = Math.min(y, b.minY - height - 0.012);
+            hit = true;
+          }
+        }
+    return { y, hit };
+  }
+
   // A ledge can touch the outside of the capsule before the foot centre
   // reaches the support polygon. Only catch tops crossed from above. Side
   // entry still goes through the normal clearance and step-height checks.
@@ -403,6 +432,7 @@ export function createAuthoredWorldCollision(world) {
   }
   return {
     worldFootingHeight,
+    resolveCeilingCollision,
     recoverBoxOverlap,
     worldBlockerAt,
     worldBlockedAt,

@@ -4,6 +4,7 @@ export const {
   projectileSegmentHitZone,
   segmentFirstObstacleT,
   segmentFirstWorldHitT,
+  segmentFirstArcadeCoverHit,
   segmentFirstWorldOcclusionT,
   blastHasLineOfSight,
   segmentHitsObstacle,

@@ -79,7 +79,7 @@ export class BotsService {
     while (remaining > 1e-7) {
       const step = Math.min(1 / 60, remaining),
         next = advanceVerticalMotion(bot.y, bot.verticalVelocity || 0, settings.movement.gravity, step),
-        ceiling = g.resolveCeilingCollision(bot.y, next.y, bot.x, bot.z, height),
+        ceiling = this.room.world.worldCollision.resolveCeilingCollision(bot.y, next.y, bot.x, bot.z, height, radius),
         floor = g.worldSupportHeight(bot.x, bot.z, bot.y, false, radius);
       bot.y = ceiling.y;
       bot.verticalVelocity = ceiling.hit ? 0 : next.velocity;

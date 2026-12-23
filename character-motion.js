@@ -123,7 +123,9 @@ export function stepCharacter(p, drive, rules, space, dt = STEP) {
     if (Math.abs(z - p.z) < 1e-6 && Math.abs(dz) > 1e-5) vz = 0;
   }
   const vertical = advanceVerticalMotion(y, p.vy, rules.gravity, dt);
-  const ceiling = space.geometry.resolveCeilingCollision(y, vertical.y, x, z, height);
+  const ceiling = (space.collision.resolveCeilingCollision || space.geometry.resolveCeilingCollision)(
+    y, vertical.y, x, z, height, space.geometry.PLAYER_RADIUS,
+  );
   let vy = ceiling.hit && vertical.velocity > 0 ? 0 : vertical.velocity;
   const floor = space.collision.worldFootingHeight(x, z, ceiling.y, y, crouched);
   y = ceiling.y;
