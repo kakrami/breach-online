@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.47';
-export const BUILD_ID = '20261223T182950Z';
+export const APP_VERSION = '4.14.48';
+export const BUILD_ID = '20261223T200000Z';
 export const PROTOCOL_VERSION = 125;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -1341,10 +1341,10 @@ const LOADOUT_CLASS_PRESETS = Object.freeze([
 // Arcade melee choices are separate from firearm inventory/ammunition.
 export const MELEE_ORDER = Object.freeze(['sword', 'commando', 'glove', 'soccerBall']);
 export const MELEE_SPECS = Object.freeze({
-  sword: Object.freeze({name:'Ninja Sword',short:'Ninja Sword',description:'Wide sweeping strike. Longer recovery.',damage:80,reach:2.45,cone:.50,cooldownMs:950,push:2,lift:0}),
-  commando: Object.freeze({name:'Commando',short:'Commando',description:'Fast, precise close-range strike.',damage:62,reach:1.9,cone:.65,cooldownMs:575,push:1,lift:0}),
-  glove: Object.freeze({name:'Punching Glove',short:'Glove',description:'Rapid punches with a small stagger.',damage:42,reach:1.65,cone:.45,cooldownMs:410,push:3.5,lift:.4}),
-  soccerBall: Object.freeze({name:'Soccer Ball',short:'Soccer Ball',description:'Dropkick launches the opponent. Less damage, longer recovery.',damage:28,reach:2.9,cone:.58,cooldownMs:1050,push:11,lift:8}),
+  sword: Object.freeze({name:'Ninja Sword',short:'Ninja Sword',description:'One-hit sweeping strike. Longer recovery.',damage:100,reach:2.45,cone:.50,cooldownMs:950,push:2,lift:0}),
+  commando: Object.freeze({name:'Commando',short:'Commando',description:'Fast, precise one-hit strike.',damage:100,reach:1.9,cone:.65,cooldownMs:575,push:1,lift:0}),
+  glove: Object.freeze({name:'Punching Glove',short:'Glove',description:'One-hit punch at close range.',damage:100,reach:1.65,cone:.45,cooldownMs:410,push:3.5,lift:.4}),
+  soccerBall: Object.freeze({name:'Soccer Ball',short:'Soccer Ball',description:'One-hit dropkick launches the opponent. Longer recovery.',damage:100,reach:2.9,cone:.58,cooldownMs:1050,push:22,lift:12}),
 });
 export function normalizeMelee(value, fallback='commando') {
   return MELEE_ORDER.includes(value) ? value : MELEE_ORDER.includes(fallback) ? fallback : 'commando';

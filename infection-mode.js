@@ -17,7 +17,7 @@ import {
 } from './infection-rules.js';
 import { freshInfectionInventory } from './infection-inventory.js';
 import { damageSource } from './combat-feedback.js';
-import { normalizeWeaponAttachments, SECONDARY_WEAPONS } from './game-config.js';
+import { normalizeWeaponAttachments, SECONDARY_WEAPONS, MELEE_ORDER } from './game-config.js';
 import { roleMovement } from './actor-rules.js';
 import { BOT_DIFFICULTIES, safeBotDifficulty, aimBotAtTarget, approachAngle } from './bot-ai.js';
 const idOf = (a) => a.clientId || a.id,
@@ -1022,14 +1022,15 @@ export class InfectionDirector {
     }
     let damage = Math.max(0, Number(amount) || 0);
     if (!damage) return false;
-    if (p.infected && infectionAbilityActive(p, now) && p.infectionClass === 'brute') damage *= 0.5;
-    const armor = Math.min(p.armor || 0, damage * 0.5);
+    const melee=MELEE_ORDER.includes(weapon);
+    if (p.infected && !melee && infectionAbilityActive(p, now) && p.infectionClass === 'brute') damage *= 0.5;
+    const armor = melee ? 0 : Math.min(p.armor || 0, damage * 0.5);
     p.armor = Math.max(0, (p.armor || 0) - armor);
     damage -= armor;
     const dealt = Math.min(p.hp, damage);
     p.hp = Math.max(0, p.hp - damage);
     let force = knockback || ZERO;
-    if (p.infected && hostile && a) {
+    if (p.infected && hostile && a && !melee) {
       const d = distance(p, a) || 1,
         cls = infectionClass(p.infectionClass),
         power =
@@ -1135,7 +1136,7 @@ export class InfectionDirector {
       blast: !!hitMeta.blast,
       wasted: dead,
       respawnAt: p.wastedUntil || 0,
-      knockback: force,
+      knockback: dead && weapon==='soccerBall' ? knockback : force,
     });
     if (dead)
       this.room.replication.broadcast(

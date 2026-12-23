@@ -310,19 +310,11 @@ export class PlayerCommandsService {
         y:spec.lift,z:victim.d>.05?victim.dz/norm*spec.push:forwardZ*spec.push};
       const hitMeta={source:{x:me.x,y:me.y+1,z:me.z},sourceTeam:me.team,distance:victim.d};
       const {actor,targetSocket}=victim;
+      const damage=Math.max(spec.damage,Number(actor.hp)||0);
       hit=targetSocket
-        ? this.room.damage.damageHuman(targetSocket,actor,me.clientId,spec.damage,kind,knockback,now,'',settings,hitMeta)
-        : this.room.damage.damageBot(actor,me.clientId,spec.damage,kind,knockback,now,'',settings,hitMeta);
-      if(hit && !targetSocket && actor.hp>0 && mode!=='infection'){
-        actor.traversal=null;actor.ladder=null;
-        actor.quakeVelocityX=clamp(finiteNumber(actor.quakeVelocityX,0)+knockback.x,-12,12);
-        actor.quakeVelocityZ=clamp(finiteNumber(actor.quakeVelocityZ,0)+knockback.z,-12,12);
-        if(knockback.y>0){
-          actor.botAirborne=true;
-          actor.serverGrounded=false;
-          actor.verticalVelocity=Math.max(finiteNumber(actor.verticalVelocity,0),knockback.y);
-        }
-      }
+        ? this.room.damage.damageHuman(targetSocket,actor,me.clientId,damage,kind,knockback,now,'',settings,hitMeta)
+        : this.room.damage.damageBot(actor,me.clientId,damage,kind,knockback,now,'',settings,hitMeta);
+
     }
     this.room.replication.broadcast({t:'meleeAttack',id:me.clientId,kind,at:now,recoveryUntil:me.meleeReadyAt,hit:!!hit,target:hit?victim.id:''});
     sendJson(socket,{t:'meleeAck',accepted:true,kind,readyAt:me.meleeReadyAt,hit:!!hit});

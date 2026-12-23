@@ -239,7 +239,7 @@ export class DamageService {
             vy: target.verticalVelocity ?? 0,
             grounded: target.serverGrounded !== false,
           },
-      knockback: wasted
+      knockback: wasted && weapon!=='soccerBall'
         ? {
             x: knockback.x * 1.35,
             z: knockback.z * 1.35,
@@ -252,7 +252,7 @@ export class DamageService {
         this.killEvent(attackerId, target.clientId, weapon, now, {
           headshot,
           distance,
-          shotAt: this.room.bullets.get(bulletId)?.born,
+          shotAt: this.room.bullets?.get(bulletId)?.born,
           multiKill: killAward.multiKill,
           finalKill: killAward.finalKill,
         }),
@@ -362,7 +362,7 @@ export class DamageService {
         this.killEvent(attackerId, bot.id, weapon, now, {
           headshot,
           distance,
-          shotAt: this.room.bullets.get(bulletId)?.born,
+          shotAt: this.room.bullets?.get(bulletId)?.born,
           multiKill: killAward.multiKill,
           finalKill: killAward.finalKill,
         }),
