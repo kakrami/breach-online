@@ -39,10 +39,14 @@ export function normalizeKillstreakList(value, { unique = false } = {}) {
 export function killstreakState(player) {
   const selection = normalizeKillstreakSelection(player?.killstreakSelection),
     selected = new Set(selection);
+  const bonus = normalizeKillstreak(player?.killstreakBonus);
+  const available = normalizeKillstreakList(player?.killstreakAvailable, { unique: true }).filter(id => selected.has(id));
+  if (bonus && bonus !== 'resupply' && !available.includes(bonus)) available.push(bonus);
   return {
+    bonus: bonus === 'resupply' ? '' : bonus,
     streak: Math.max(0, Math.floor(finiteNumber(player?.killstreakKills, 0))),
     selection,
-    available: normalizeKillstreakList(player?.killstreakAvailable, { unique: true }).filter((id) => selected.has(id)),
+    available,
     earned: normalizeKillstreakList(player?.killstreakEarned, {
       unique: true,
     }).filter((id) => selected.has(id)),

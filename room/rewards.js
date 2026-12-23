@@ -1,4 +1,4 @@
-import { KILLSTREAK_SPECS, normalizeKillstreak } from '../game-config.js';
+import { KILLSTREAK_SPECS, normalizeKillstreak, RECON_DURATION_MS, SUPPLY_FLIGHT_MS, SUPPLY_CLAIM_RADIUS } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
 import {
   matchMode,
@@ -12,10 +12,14 @@ import {
 } from '../core/rules.js';
 import { finiteNumber, clamp } from '../core/math.js';
 import { sendJson } from '../core/http.js';
-import { freshAmmo, freshEquipment, actorPrimaryWeapon, safeSecondaryWeapon } from '../core/inventory.js';
-import { sendLoadout } from '../core/snapshots.js';
-const RESUPPLY_RADIUS = 14;
-const RESUPPLY_DURATION_MS = 12000;
+const RESUPPLY_DURATION_MS = 28000;
+const SUPPLY_POOL = [['recon',30],['ufo',24],['earthquake',20],['lightning',14],['asteroids',10],['solarnuke',2]];
+function supplyReward(available) {
+  const pool = SUPPLY_POOL.filter(([id]) => !available.includes(id));
+  let roll = Math.random() * pool.reduce((sum,row)=>sum+row[1],0);
+  for(const [id,weight] of pool) if((roll-=weight)<0) return id;
+  return pool.at(-1)?.[0] || '';
+}
 export class RewardsService {
   constructor(room) {
     this.room = room;
@@ -118,7 +122,7 @@ export class RewardsService {
     if (!player?.clientId || player.replaced || match?.status !== 'active') return [];
     const mode = matchMode(match);
     return this.room.killstreakEffects.filter(effect =>
-      effect.kind === 'resupply' && now < effect.endsAt &&
+      effect.kind === 'resupply' && !effect.claimed && now < effect.endsAt &&
       effect.session === match.sessionId && effect.wave === (match.wave || 0) &&
       (effect.ownerId === player.clientId ||
         combatantsAreFriendly(mode, effect.ownerId, effect.ownerTeam, player.clientId, player.team)),
@@ -127,7 +131,7 @@ export class RewardsService {
       ownerId: effect.ownerId, ownerTeam: effect.ownerTeam,
       x: effect.x, y: effect.y, z: effect.z, radius: effect.radius,
       startedAt: effect.startedAt, endsAt: effect.endsAt,
-      claimedLocally: effect.claimed.has(player.clientId), quiet: true,
+      landedAt: effect.landedAt, claimedLocally: false, quiet: true,
     }));
   }
   activateKillstreak(socket, player, kind, now, target = {}) {
@@ -141,7 +145,16 @@ export class RewardsService {
       return false;
     const available = normalizeKillstreakList(player.killstreakAvailable, { unique: true }),
       index = available.indexOf(id);
-    if (index < 0) return false;
+    const bonus = player.killstreakBonus === id;
+    if (index < 0 && !bonus) return false;
+    // A player can bank one mystery reward, and cannot call a second crate
+    // before collecting the first or using the previous bonus.
+    let drop = null;
+    if (id === 'resupply') {
+      if (player.killstreakBonus || this.room.killstreakEffects.some(e=>e.kind==='resupply'&&e.ownerId===player.clientId&&now<e.endsAt)) return false;
+      drop = this.supplyLanding(player);
+      if (!drop) return false;
+    }
     const mapLimit = Math.max(
       8,
       finiteNumber(
@@ -156,7 +169,8 @@ export class RewardsService {
       z = clamp(finiteNumber(target.z, NaN), -mapLimit, mapLimit);
       if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
     }
-    available.splice(index, 1);
+    if (bonus) player.killstreakBonus = '';
+    else available.splice(index, 1);
     player.killstreakAvailable = available;
     socket.serializeAttachment(player);
     this.sendKillstreakState(socket, player, {
@@ -176,7 +190,7 @@ export class RewardsService {
         ...base,
         session: match?.sessionId,
         wave: match?.wave || 0,
-        endsAt: now + 8000,
+        endsAt: now + RECON_DURATION_MS,
       };
       this.room.killstreakEffects.push(effect);
       for (const recipient of this.room.ctx.getWebSockets()) {
@@ -186,18 +200,18 @@ export class RewardsService {
       }
       return true;
     } else if (id === 'resupply') {
-      x = finiteNumber(player.x, 0);
-      z = finiteNumber(player.z, 0);
+      x = drop.x;
+      z = drop.z;
       const effect = {
         ...base,
         x,
-        y: finiteNumber(player.y, 0),
+        y: drop.y,
         z,
         session: this.room.metaCache?.match?.sessionId,
         wave: this.room.metaCache?.match?.wave || 0,
-        radius: RESUPPLY_RADIUS,
+        radius: SUPPLY_CLAIM_RADIUS,
+        landedAt: now + SUPPLY_FLIGHT_MS,
         endsAt: now + RESUPPLY_DURATION_MS,
-        claimed: new Set(),
         nextAt: now,
       };
       this.room.killstreakEffects.push(effect);
@@ -286,74 +300,51 @@ export class RewardsService {
       radius: Math.max(0, finiteNumber(activeEffect.radius, finiteNumber(spec.targetRadius, 0))),
       startedAt: now,
       endsAt: activeEffect.endsAt,
+      landedAt: finiteNumber(activeEffect.landedAt, 0),
       blastAt: finiteNumber(activeEffect.blastAt, 0),
       seed: Math.floor(finiteNumber(activeEffect.seed, 0)),
     });
-    if (id === 'resupply') this.applyResupply(activeEffect, now, socket, player);
     return true;
   }
-  applyResupply(effect, now, ownerSocket = null, owner = null) {
-    if (now >= effect.endsAt || now < effect.nextAt) return;
-    effect.nextAt = now + 200;
-    const mode = matchMode(this.room.metaCache?.match);
-    const eligible = (actor, id) =>
-      !!id && !actor.replaced && Number(actor.hp) > 0 &&
-      now >= finiteNumber(actor.wastedUntil, 0) &&
-      now >= finiteNumber(actor.abductedUntil, 0) &&
-      (id === effect.ownerId || combatantsAreFriendly(mode, effect.ownerId, effect.ownerTeam, id, actor.team)) &&
-      Math.hypot(finiteNumber(actor.x, effect.x) - effect.x,
-        finiteNumber(actor.y, effect.y) - effect.y, finiteNumber(actor.z, effect.z) - effect.z) <= effect.radius &&
-      Math.abs(finiteNumber(actor.y, effect.y) - effect.y) <= 3;
-    const replenish = (actor, socket, isBot) => {
-      const id = isBot ? actor.id : actor.clientId;
-      if (!eligible(actor, id) || effect.claimed.has(id)) return false;
-      const healthRestored = Math.max(0, 100 - actor.hp);
-      const fullAmmo = freshAmmo(actor);
-      const owned = isBot ? [actorPrimaryWeapon(actor)] :
-        [actorPrimaryWeapon(actor), safeSecondaryWeapon(actor.secondaryWeapon)];
-      let ammoRestored = 0;
-      let ammoLow = false;
-      for (const weapon of new Set(owned)) {
-        const remaining = finiteNumber(actor.ammo?.[weapon], 0);
-        ammoRestored += Math.max(0, fullAmmo[weapon] - remaining);
-        if (remaining <= fullAmmo[weapon] * .6) ammoLow = true;
+  supplyLanding(player) {
+    const g = this.room.world.geometry, c = this.room.world.serverCollision;
+    const px = finiteNumber(player.x,0), pz = finiteNumber(player.z,0), py = finiteNumber(player.y,0);
+    const limit = Math.max(8,finiteNumber(g.ARENA_LIMIT,100));
+    for (const r of [0,3,6,10,16,24]) {
+      for(let i=0;i<(r ? 12 : 1);i++){
+        const a = i*Math.PI/6;
+        const x = px+Math.cos(a)*r, z=pz+Math.sin(a)*r;
+        if(Math.max(Math.abs(x),Math.abs(z))>limit-1.2)continue;
+        const y = g.worldSupportHeight?.(x,z,py,false,.25) ?? py;
+        if(!Number.isFinite(y)||Math.abs(y-py)>4)continue;
+        if(this.room.world.worldCollision?.worldBlockedAt(x,z,y,1.7,.5))continue;
+        if(c?.segmentFirstWorldOcclusionT(x,y+.85,z,x,y+45,z)!=null)continue;
+        return {x,y,z};
       }
-      const fullEquipment = freshEquipment(actor.tactical, actor.lethal);
-      let equipmentRestored = 0;
-      for (const [kind, count] of Object.entries(fullEquipment))
-        equipmentRestored += Math.max(0, count - finiteNumber(actor.equipment?.[kind], 0));
-      // Don't waste the once-per-player refill on one shot or a scratch.
-      // A meaningful deficit in any resource restores all three.
-      if (!(healthRestored >= 20 || ammoLow || equipmentRestored > 0)) return false;
-      effect.claimed.add(id);
-      actor.hp += healthRestored;
-      actor.ammo = { ...actor.ammo };
-      for (const weapon of new Set(owned)) actor.ammo[weapon] = fullAmmo[weapon];
-      actor.equipment = fullEquipment;
-      const cancelledReload = !!actor.reloadAt;
-      actor.reloadAt = 0;
-      actor.reloadWeapon = '';
-      if (socket) {
-        socket.serializeAttachment(actor);
-        sendLoadout(socket, actor, { action: 'resupply' });
-        sendJson(socket, {
-          t: 'killstreakFx', kind: 'resupply', phase: 'receipt',
-          id: effect.id, ownerId: effect.ownerId, ownerTeam: effect.ownerTeam,
-          healthRestored, ammoRestored, equipmentRestored,
-        });
-      }
-      if (cancelledReload) this.room.replication.broadcast({ t: 'reload', id, reloadAt: 0, weapon: actor.weapon });
-      this.room.replication.broadcast({ t: 'health', id, hp: actor.hp });
-      return true;
-    };
-    // Use the already-mutated owner attachment so the spent streak remains spent.
-    if (owner && ownerSocket) replenish(owner, ownerSocket, false);
-    for (const socket of this.room.ctx.getWebSockets()) {
-      if (socket === ownerSocket) continue;
-      const actor = socket.deserializeAttachment() || {};
-      replenish(actor, socket, false);
     }
-    for (const actor of this.room.bots) replenish(actor, null, true);
+    return null;
+  }
+  applyResupply(effect, now) {
+    if (effect.claimed || now >= effect.endsAt || now < effect.landedAt || now < effect.nextAt) return;
+    effect.nextAt = now + 120;
+    const match = this.room.metaCache?.match;
+    if (match?.sessionId !== effect.session || (match?.wave || 0) !== effect.wave) return;
+    const owner = this.mutableCombatant(effect.ownerId);
+    if (!owner?.socket) return;
+    const {actor,socket}=owner;
+    if(actor.hp<=0 || actor.killstreakBonus || now<finiteNumber(actor.wastedUntil,0) ||
+      now<finiteNumber(actor.abductedUntil,0) || normalizeTeam(actor.team)!==effect.ownerTeam ||
+      Math.hypot(actor.x-effect.x,actor.z-effect.z)>effect.radius || Math.abs(actor.y-effect.y)>1.4) return;
+    if(this.room.world.serverCollision?.segmentFirstWorldOcclusionT(actor.x,actor.y+.8,actor.z,effect.x,effect.y+.8,effect.z)!=null)return;
+    const reward=supplyReward(normalizeKillstreakList(actor.killstreakAvailable,{unique:true}));
+    if(!reward)return;
+    actor.killstreakBonus=reward;
+    socket.serializeAttachment(actor);
+    this.sendKillstreakState(socket,actor);
+    sendJson(socket,{t:'killstreakFx',kind:'resupply',phase:'receipt',id:effect.id,ownerId:effect.ownerId,ownerTeam:effect.ownerTeam,reward});
+    effect.claimed=true;
+    effect.endsAt=Math.max(now+300,effect.landedAt+1350);
+    this.room.replication.broadcast({t:'killstreakFx',kind:'resupply',phase:'claimed',id:effect.id,ownerId:effect.ownerId,ownerTeam:effect.ownerTeam,endsAt:effect.endsAt});
   }
   killstreakStructures() {
     const buildings = (this.room.world.geometry.BUILDINGS || []).map((item) => ({

@@ -66,6 +66,7 @@ export class DamageService {
         });
       } else if (infection) {
         p.killstreakKills = 0;
+        p.killstreakBonus = '';
         p.killstreakAvailable = [];
         p.killstreakEarned = [];
       }

@@ -109,6 +109,7 @@ export function spawnedPlayerState(player, spawn, team, now, { resetStats = fals
     lastTraverseSeq: 0,
     ladder: null,
     lastLadderSeq: 0,
+    killstreakBonus: player?.killstreakBonus || '',
     killstreakSelection: normalizeKillstreakSelection(player?.killstreakSelection),
     killstreakKills: Math.max(0, Math.floor(finiteNumber(player?.killstreakKills, 0))),
     killstreakAvailable: normalizeKillstreakList(player?.killstreakAvailable, { unique: true }).filter((id) =>
@@ -128,6 +129,7 @@ export function spawnedPlayerState(player, spawn, team, now, { resetStats = fals
       multiKillCount: 0,
       lastKillAt: 0,
       killstreakKills: 0,
+      killstreakBonus: '',
       killstreakAvailable: [],
       killstreakEarned: [],
     });

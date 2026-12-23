@@ -85,6 +85,7 @@ export class PlayerCommandsService {
     }
     me.killstreakSelection = normalizeKillstreakSelection(raw);
     me.killstreakKills = 0;
+    me.killstreakBonus = '';
     me.killstreakAvailable = [];
     me.killstreakEarned = [];
     socket.serializeAttachment(me);
@@ -132,7 +133,7 @@ export class PlayerCommandsService {
       });
       return;
     }
-    if (!normalizeKillstreakSelection(me.killstreakSelection).includes(kind)) {
+    if (!normalizeKillstreakSelection(me.killstreakSelection).includes(kind) && me.killstreakBonus !== kind) {
       sendJson(socket, {
         t: 'killstreakAck',
         accepted: false,

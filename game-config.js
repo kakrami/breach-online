@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.56';
-export const BUILD_ID = '20261223T215027Z';
+export const APP_VERSION = '4.14.57';
+export const BUILD_ID = '20261223T215816Z';
 export const PROTOCOL_VERSION = 126;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -22,6 +22,9 @@ export const REPLAY_RESPAWN_TIMEOUT_MS = 12000;
 export const REPLAY_SKIP_RESPAWN_MS = 180;
 
 export const KILLSTREAK_SELECTION_COUNT = 3;
+export const RECON_DURATION_MS = 25000;
+export const SUPPLY_FLIGHT_MS = 3400;
+export const SUPPLY_CLAIM_RADIUS = 2.4;
 export const KILLSTREAK_ORDER = Object.freeze(['recon', 'resupply', 'ufo', 'earthquake', 'lightning', 'asteroids', 'solarnuke']);
 export const KILLSTREAK_SPECS = Object.freeze({
   recon: Object.freeze({
@@ -30,7 +33,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
     short: 'RECON',
     kills: 3,
     targeted: false,
-    description: 'Reveals enemies on your minimap for 8 seconds. Shared with allies.',
+    description: 'Reveals enemies on your minimap for 25 seconds. Shared with allies.',
   }),
   resupply: Object.freeze({
     id: 'resupply',
@@ -38,7 +41,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
     short: 'SUPPLY',
     kills: 4,
     targeted: false,
-    description: 'Creates a 12-second supply zone. You and nearby allies each get one full refill when low on health, ammo or equipment.',
+    description: 'A friendly UFO delivers a mystery crate. Collect it for a random bonus killstreak.',
   }),
   ufo: Object.freeze({
     id: 'ufo',
@@ -87,6 +90,13 @@ export const DEFAULT_KILLSTREAK_SELECTION = Object.freeze(['ufo', 'lightning', '
 export function normalizeKillstreak(value) {
   const id = String(value || '').toLowerCase();
   return KILLSTREAK_SPECS[id] ? id : '';
+}
+// A bonus occupies the spent supply slot temporarily without editing the class.
+export function displayedKillstreaks(selection, bonus) {
+  const slots = normalizeKillstreakSelection(selection);
+  const id = normalizeKillstreak(bonus);
+  return id && id !== 'resupply' && !slots.includes(id)
+    ? slots.map(kind => kind === 'resupply' ? id : kind) : slots;
 }
 export function normalizeKillstreakSelection(value, { fill = true } = {}) {
   const picked = [];

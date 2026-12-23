@@ -474,6 +474,7 @@ export class AdmissionService {
       combatReadyAt: 0,
       kills: Math.max(0, Math.floor(finiteNumber(spawn.kills, 0))),
       deaths: Math.max(0, Math.floor(finiteNumber(spawn.deaths, 0))),
+      killstreakBonus: preserved?.killstreakBonus || spawn.killstreakBonus || '',
       killstreakSelection: normalizeKillstreakSelection(
         preserved?.killstreakSelection || requestedKillstreakSelection,
       ),

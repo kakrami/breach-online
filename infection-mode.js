@@ -181,6 +181,7 @@ export class InfectionDirector {
       godMode: false,
       killstreakKills: 0,
       killstreakControl: null,
+      killstreakBonus: '',
       killstreakAvailable: [],
       killstreakEarned: [],
       traversal: null,
