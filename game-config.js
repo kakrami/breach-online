@@ -1,6 +1,6 @@
-export const APP_VERSION = '4.14.27';
-export const BUILD_ID = '20261223T045112Z';
-export const PROTOCOL_VERSION = 121;
+export const APP_VERSION = '4.14.28';
+export const BUILD_ID = '20261223T051759Z';
+export const PROTOCOL_VERSION = 122;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
 export const MAX_BOTS_PER_TEAM = 8;
@@ -20,8 +20,24 @@ export const REPLAY_RESPAWN_TIMEOUT_MS = 12000;
 export const REPLAY_SKIP_RESPAWN_MS = 180;
 
 export const KILLSTREAK_SELECTION_COUNT = 3;
-export const KILLSTREAK_ORDER = Object.freeze(['ufo', 'lightning', 'earthquake', 'asteroids', 'solarnuke']);
+export const KILLSTREAK_ORDER = Object.freeze(['recon', 'resupply', 'ufo', 'earthquake', 'lightning', 'asteroids', 'solarnuke']);
 export const KILLSTREAK_SPECS = Object.freeze({
+  recon: Object.freeze({
+    id: 'recon',
+    name: 'RECON PULSE',
+    short: 'RECON',
+    kills: 3,
+    targeted: false,
+    description: 'Reveals enemies on your minimap for 8 seconds. Shared with allies.',
+  }),
+  resupply: Object.freeze({
+    id: 'resupply',
+    name: 'SUPPLY DROP',
+    short: 'SUPPLY',
+    kills: 4,
+    targeted: false,
+    description: 'Instantly refills health and supplies for you and nearby allies.',
+  }),
   ufo: Object.freeze({
     id: 'ufo',
     name: 'UFO ABDUCTION',
@@ -34,7 +50,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
     id: 'lightning',
     name: 'LIGHTNING STORM',
     short: 'LIGHTNING',
-    kills: 7,
+    kills: 8,
     targeted: false,
     description: 'Lightning electrifies structures and nearby enemies.',
   }),
@@ -42,7 +58,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
     id: 'earthquake',
     name: 'EARTHQUAKE',
     short: 'QUAKE',
-    kills: 8,
+    kills: 6,
     targeted: false,
     description: 'Shakes the entire battlefield, disrupting enemy aim and movement while sparing friendlies.',
   }),
@@ -50,10 +66,10 @@ export const KILLSTREAK_SPECS = Object.freeze({
     id: 'asteroids',
     name: 'ASTEROID STRIKE',
     short: 'ASTEROIDS',
-    kills: 9,
+    kills: 10,
     targeted: true,
-    targetRadius: 11,
-    description: 'Target an area from the tactical map for a meteor barrage.',
+    targetRadius: 20,
+    description: 'Choose a zone for a rapid meteor barrage.',
   }),
   solarnuke: Object.freeze({
     id: 'solarnuke',
@@ -61,7 +77,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
     short: 'NUKE',
     kills: 15,
     targeted: false,
-    description: 'Pulls the sun down into an apocalyptic map-wide burn.',
+    description: 'An immense solar flare engulfs the battlefield.',
   }),
 });
 export const DEFAULT_KILLSTREAK_SELECTION = Object.freeze(['ufo', 'lightning', 'asteroids']);

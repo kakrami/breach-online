@@ -19,7 +19,7 @@ export class DamageService {
   constructor(room) {
     this.room = room;
   }
-  awardKill(attackerId, victimId, now) {
+  awardKill(attackerId, victimId, now, weapon = '') {
     if (!attackerId || attackerId === victimId)
       return {
         multiKill: 0,
@@ -40,9 +40,9 @@ export class DamageService {
       p.kills = Math.max(0, Math.floor(finiteNumber(p.kills, 0))) + 1;
       const infection = matchMode(this.room.metaCache?.match) === 'infection';
       let newlyEarned = [];
-      if (!infection) {
+      if (!infection && !KILLSTREAK_SPECS[weapon]) {
         p.killstreakKills = Math.max(0, Math.floor(finiteNumber(p.killstreakKills, 0))) + 1;
-        p.killstreakAvailable = normalizeKillstreakList(p.killstreakAvailable);
+        p.killstreakAvailable = normalizeKillstreakList(p.killstreakAvailable, { unique: true });
         p.killstreakEarned = normalizeKillstreakList(p.killstreakEarned, {
           unique: true,
         });
@@ -54,14 +54,16 @@ export class DamageService {
           const spec = KILLSTREAK_SPECS[kind];
           if (p.killstreakKills < spec.kills || p.killstreakEarned.includes(kind)) continue;
           p.killstreakEarned.push(kind);
-          p.killstreakAvailable.push(kind);
-          newlyEarned.push(kind);
+          if (!p.killstreakAvailable.includes(kind)) {
+            p.killstreakAvailable.push(kind);
+            newlyEarned.push(kind);
+          }
         }
-        p.killstreakAvailable = normalizeKillstreakList(p.killstreakAvailable);
+        p.killstreakAvailable = normalizeKillstreakList(p.killstreakAvailable, { unique: true });
         p.killstreakEarned = normalizeKillstreakList(p.killstreakEarned, {
           unique: true,
         });
-      } else {
+      } else if (infection) {
         p.killstreakKills = 0;
         p.killstreakAvailable = [];
         p.killstreakEarned = [];
@@ -196,6 +198,7 @@ export class DamageService {
       target.killstreakEarned = [];
       target.abductedUntil = 0;
       target.abductedBy = '';
+      target.ufoDeath = weapon === 'ufo';
       // Publish the victim's authoritative death count before awardKill builds
       // the kill event snapshot. This keeps the scoreboard/KD state in sync
       // during the death screen instead of correcting only after respawn.
@@ -204,7 +207,7 @@ export class DamageService {
         t: 'killstreakState',
         ...killstreakState(target),
       });
-      killAward = this.awardKill(attackerId, target.clientId, now);
+      killAward = this.awardKill(attackerId, target.clientId, now, weapon);
     }
     const headshot = !!hitMeta.headshot;
     const distance = Math.max(0, finiteNumber(hitMeta.distance, 0));
@@ -238,7 +241,7 @@ export class DamageService {
         ? {
             x: knockback.x * 1.35,
             z: knockback.z * 1.35,
-            y: Math.max(3.8, knockback.y),
+            y: weapon === 'ufo' ? 0 : Math.max(3.8, knockback.y),
           }
         : knockback,
     });
@@ -316,7 +319,8 @@ export class DamageService {
       bot.killstreakEarned = [];
       bot.abductedUntil = 0;
       bot.abductedBy = '';
-      killAward = this.awardKill(attackerId, bot.id, now);
+      bot.ufoDeath = weapon === 'ufo';
+      killAward = this.awardKill(attackerId, bot.id, now, weapon);
       if (bot.zombie && this.room.metaCache?.match?.status === MATCH_STATUS.ACTIVE) {
         const match = this.room.metaCache.match;
         match.waveRemaining = Math.max(0, match.waveRemaining - 1);

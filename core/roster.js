@@ -108,7 +108,7 @@ export function spawnedPlayerState(player, spawn, team, now, { resetStats = fals
     lastLadderSeq: 0,
     killstreakSelection: normalizeKillstreakSelection(player?.killstreakSelection),
     killstreakKills: Math.max(0, Math.floor(finiteNumber(player?.killstreakKills, 0))),
-    killstreakAvailable: normalizeKillstreakList(player?.killstreakAvailable).filter((id) =>
+    killstreakAvailable: normalizeKillstreakList(player?.killstreakAvailable, { unique: true }).filter((id) =>
       normalizeKillstreakSelection(player?.killstreakSelection).includes(id),
     ),
     killstreakEarned: normalizeKillstreakList(player?.killstreakEarned, {
@@ -116,6 +116,7 @@ export function spawnedPlayerState(player, spawn, team, now, { resetStats = fals
     }).filter((id) => normalizeKillstreakSelection(player?.killstreakSelection).includes(id)),
     abductedUntil: 0,
     abductedBy: '',
+    ufoDeath: false,
   };
   if (resetStats)
     Object.assign(next, {

@@ -42,7 +42,7 @@ export function killstreakState(player) {
   return {
     streak: Math.max(0, Math.floor(finiteNumber(player?.killstreakKills, 0))),
     selection,
-    available: normalizeKillstreakList(player?.killstreakAvailable).filter((id) => selected.has(id)),
+    available: normalizeKillstreakList(player?.killstreakAvailable, { unique: true }).filter((id) => selected.has(id)),
     earned: normalizeKillstreakList(player?.killstreakEarned, {
       unique: true,
     }).filter((id) => selected.has(id)),

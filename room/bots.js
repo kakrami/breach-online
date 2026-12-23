@@ -159,6 +159,7 @@ export class BotsService {
             botAirborne: false,
             hp: 100,
             wastedUntil: 0,
+            ufoDeath: false,
             regenAt: 0,
             velocityX: 0,
             velocityZ: 0,
@@ -213,6 +214,12 @@ export class BotsService {
             player: publicBot(bot),
           });
         }
+        continue;
+      }
+      // An abducted bot is held at the same authoritative anchor as a human.
+      if (now < finiteNumber(bot.abductedUntil, 0)) {
+        bot.ads = false;
+        bot.targetId = '';
         continue;
       }
       if (!finiteNumber(bot.nextEquipmentAt, 0)) bot.nextEquipmentAt = now + botEquipmentDelay(profile);

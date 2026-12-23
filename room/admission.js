@@ -477,7 +477,7 @@ export class AdmissionService {
         Math.floor(finiteNumber(preserved?.killstreakKills, spawn.killstreakKills || 0)),
       ),
       killstreakAvailable: normalizeKillstreakList(
-        preserved?.killstreakAvailable || spawn.killstreakAvailable,
+        preserved?.killstreakAvailable || spawn.killstreakAvailable, { unique: true },
       ).filter((id) =>
         normalizeKillstreakSelection(preserved?.killstreakSelection || requestedKillstreakSelection).includes(
           id,
@@ -492,6 +492,7 @@ export class AdmissionService {
       ),
       abductedUntil: 0,
       abductedBy: '',
+      ufoDeath: spawn.hp <= 0 && !!preserved?.ufoDeath,
       godMode: preserved ? !!preserved.godMode : false,
       pendingTeam: preserved?.pendingTeam ? normalizeTeam(preserved.pendingTeam) : '',
       admin: isRoomAdmin(meta, clientId),
@@ -574,6 +575,7 @@ export class AdmissionService {
       customMapDefinition: this.room.persistence.roomCustomMapPayload(meta),
       customMapName: meta.customMap?.name || undefined,
       match: publicMatchState(meta.match, Date.now()),
+      reconPulse: this.room.rewards.reconSnapshot(attachment),
       custom: this.room.isCustomMatch(meta),
       serverTime: Date.now(),
       protocol: PROTOCOL_VERSION,

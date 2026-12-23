@@ -286,6 +286,10 @@ export class PlayerCommandsService {
       resolvedSpec = spec.spec,
       unlimited = !!me.godMode,
       hand = weapon === 'akimbo1887' ? (payload.hand === 'left' ? 'left' : 'right') : '';
+    if (now < finiteNumber(me.abductedUntil, 0)) {
+      ack({ accepted: false, reason: 'abducted' });
+      return;
+    }
     if (me.hp <= 0 || now < me.wastedUntil) {
       ack({
         accepted: false,
@@ -513,6 +517,7 @@ export class PlayerCommandsService {
     if (
       me.hp <= 0 ||
       now < me.wastedUntil ||
+      now < finiteNumber(me.abductedUntil, 0) ||
       me.traversal ||
       me.ladder ||
       now < finiteNumber(me.equipmentReadyAt, 0) ||

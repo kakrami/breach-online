@@ -2,6 +2,7 @@ import { KILLSTREAK_SPECS, normalizeKillstreak } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
 import {
   matchMode,
+  matchUsesTeams,
   combatantsAreFriendly,
   killstreakState,
   normalizeKillstreakList,
@@ -11,6 +12,10 @@ import {
 } from '../core/rules.js';
 import { finiteNumber, clamp } from '../core/math.js';
 import { sendJson } from '../core/http.js';
+import { freshAmmo, freshEquipment, actorPrimaryWeapon, safeSecondaryWeapon } from '../core/inventory.js';
+import { sendLoadout } from '../core/snapshots.js';
+const RESUPPLY_RADIUS = 14;
+const RESUPPLY_DURATION_MS = 1600;
 export class RewardsService {
   constructor(room) {
     this.room = room;
@@ -85,16 +90,39 @@ export class RewardsService {
       ...extra,
     });
   }
+  // A private team/owner-scoped entitlement, with no combat or world effect.
+  reconSnapshot(player, now = Date.now()) {
+    const match = this.room.metaCache?.match;
+    if (!player?.clientId || player.replaced || match?.status !== 'active') return null;
+    const teamBased = matchUsesTeams(match);
+    const eligible = (effect) =>
+      effect.kind === 'recon' &&
+      effect.session === match.sessionId &&
+      effect.wave === (match.wave || 0) &&
+      now < effect.endsAt &&
+      (effect.ownerId === player.clientId ||
+        (teamBased && normalizeTeam(player.team) === effect.ownerTeam));
+    const effect = this.room.killstreakEffects.filter(eligible).sort((a, b) => b.endsAt - a.endsAt)[0];
+    return effect
+      ? {
+          session: effect.session,
+          wave: effect.wave,
+          ownerTeam: effect.ownerTeam,
+          ownerId: effect.ownerId,
+          endsAt: effect.endsAt,
+        }
+      : null;
+  }
   activateKillstreak(socket, player, kind, now, target = {}) {
     const id = normalizeKillstreak(kind),
       spec = KILLSTREAK_SPECS[id];
-    if (!spec) return false;
+    if (!spec || matchMode(this.room.metaCache?.match) === 'infection') return false;
     if (
       (id === 'earthquake' || id === 'solarnuke') &&
       this.room.killstreakEffects.some((effect) => effect.kind === id && now < effect.endsAt)
     )
       return false;
-    const available = normalizeKillstreakList(player.killstreakAvailable),
+    const available = normalizeKillstreakList(player.killstreakAvailable, { unique: true }),
       index = available.indexOf(id);
     if (index < 0) return false;
     const mapLimit = Math.max(
@@ -125,7 +153,35 @@ export class RewardsService {
         ownerTeam: normalizeTeam(player.team),
         startedAt: now,
       };
-    if (id === 'ufo')
+    if (id === 'recon') {
+      const match = this.room.metaCache?.match;
+      const effect = {
+        ...base,
+        session: match?.sessionId,
+        wave: match?.wave || 0,
+        endsAt: now + 8000,
+      };
+      this.room.killstreakEffects.push(effect);
+      for (const recipient of this.room.ctx.getWebSockets()) {
+        const recon = this.reconSnapshot(recipient.deserializeAttachment(), now);
+        if (recon && recon.ownerId === effect.ownerId && recon.endsAt === effect.endsAt)
+          sendJson(recipient, { t: 'reconPulse', ...recon });
+      }
+      return true;
+    } else if (id === 'resupply') {
+      x = finiteNumber(player.x, 0);
+      z = finiteNumber(player.z, 0);
+      const effect = {
+        ...base,
+        x,
+        y: finiteNumber(player.y, 0),
+        z,
+        radius: RESUPPLY_RADIUS,
+        endsAt: now + RESUPPLY_DURATION_MS,
+      };
+      this.room.killstreakEffects.push(effect);
+      this.applyResupply(effect, socket, player, now);
+    } else if (id === 'ufo')
       this.room.killstreakEffects.push({
         ...base,
         endsAt: now + 7600,
@@ -140,21 +196,29 @@ export class RewardsService {
         endsAt: now + 5200,
         nextAt: now + 320,
         strikes: 0,
-        maxStrikes: 7,
+        maxStrikes: 5,
       });
     else if (id === 'asteroids') {
-      const impacts = [];
-      for (let i = 0; i < 8; i++) {
-        const angle = Math.random() * Math.PI * 2,
-          radius = Math.sqrt(Math.random()) * 11,
+      // One center impact, eight evenly-spaced outer impacts. Unlike a
+      // purely random cluster, the indicated target circle has reliable coverage.
+      const impacts = [],
+        targetRadius = Number(spec.targetRadius) || 20,
+        impactRadius = 8.2,
+        spread = Math.max(0, targetRadius - impactRadius),
+        offset = Math.random() * Math.PI * 2;
+      for (let i = 0; i < 9; i++) {
+        // Alternate opposite sectors to cover the full zone immediately.
+        const angle = offset + ((i - 1) * 3 % 8) * Math.PI / 4,
+          radius = i === 0 ? 0 : spread,
           ix = clamp(x + Math.cos(angle) * radius, -mapLimit, mapLimit),
           iz = clamp(z + Math.sin(angle) * radius, -mapLimit, mapLimit),
-          warnAt = now + 480 + i * 430;
+          warnAt = now + 120 + i * 225;
         impacts.push({
+          index: i,
           x: ix,
           z: iz,
           warnAt,
-          impactAt: warnAt + 720,
+          impactAt: warnAt + 620,
           warned: false,
           done: false,
         });
@@ -163,14 +227,16 @@ export class RewardsService {
         ...base,
         x,
         z,
-        endsAt: now + 5600,
+        radius: targetRadius,
+        impactRadius,
+        endsAt: impacts.at(-1).impactAt + 300,
         impacts,
       });
     } else if (id === 'earthquake') {
       const seed = Math.floor(Math.random() * 0x7fffffff);
       this.room.killstreakEffects.push({
         ...base,
-        endsAt: now + 15000,
+        endsAt: now + 7500,
         nextAt: now + 140,
         pulses: 0,
         seed,
@@ -178,8 +244,8 @@ export class RewardsService {
     } else if (id === 'solarnuke') {
       this.room.killstreakEffects.push({
         ...base,
-        endsAt: now + 15500,
-        blastAt: now + 9000,
+        endsAt: now + 10000,
+        blastAt: now + 6000,
         blasted: false,
       });
     }
@@ -192,6 +258,7 @@ export class RewardsService {
       ownerId: player.clientId,
       ownerTeam: normalizeTeam(player.team),
       x,
+      y: finiteNumber(activeEffect.y, 0),
       z,
       radius: Math.max(0, finiteNumber(activeEffect.radius, finiteNumber(spec.targetRadius, 0))),
       startedAt: now,
@@ -200,6 +267,58 @@ export class RewardsService {
       seed: Math.floor(finiteNumber(activeEffect.seed, 0)),
     });
     return true;
+  }
+  applyResupply(effect, ownerSocket, owner, now) {
+    const mode = matchMode(this.room.metaCache?.match);
+    const eligible = (actor, id) =>
+      !!id && !actor.replaced && Number(actor.hp) > 0 &&
+      now >= finiteNumber(actor.wastedUntil, 0) &&
+      now >= finiteNumber(actor.abductedUntil, 0) &&
+      (id === effect.ownerId || combatantsAreFriendly(mode, effect.ownerId, effect.ownerTeam, id, actor.team)) &&
+      Math.hypot(finiteNumber(actor.x, effect.x) - effect.x,
+        finiteNumber(actor.y, effect.y) - effect.y, finiteNumber(actor.z, effect.z) - effect.z) <= effect.radius &&
+      Math.abs(finiteNumber(actor.y, effect.y) - effect.y) <= 3;
+    const replenish = (actor, socket, isBot) => {
+      const id = isBot ? actor.id : actor.clientId;
+      if (!eligible(actor, id)) return false;
+      const healthRestored = Math.max(0, 100 - actor.hp);
+      actor.hp += healthRestored;
+      const fullAmmo = freshAmmo(actor);
+      const owned = isBot ? [actorPrimaryWeapon(actor)] :
+        [actorPrimaryWeapon(actor), safeSecondaryWeapon(actor.secondaryWeapon)];
+      actor.ammo = { ...actor.ammo };
+      let ammoRestored = 0;
+      for (const weapon of new Set(owned)) {
+        ammoRestored += Math.max(0, fullAmmo[weapon] - finiteNumber(actor.ammo[weapon], 0));
+        actor.ammo[weapon] = fullAmmo[weapon];
+      }
+      const fullEquipment = freshEquipment(actor.tactical, actor.lethal);
+      let equipmentRestored = 0;
+      for (const [kind, count] of Object.entries(fullEquipment))
+        equipmentRestored += Math.max(0, count - finiteNumber(actor.equipment?.[kind], 0));
+      actor.equipment = fullEquipment;
+      actor.reloadAt = 0;
+      actor.reloadWeapon = '';
+      if (socket) {
+        socket.serializeAttachment(actor);
+        sendLoadout(socket, actor, { action: 'resupply' });
+        sendJson(socket, {
+          t: 'killstreakFx', kind: 'resupply', phase: 'receipt',
+          ownerId: effect.ownerId, ownerTeam: effect.ownerTeam,
+          healthRestored, ammoRestored, equipmentRestored,
+        });
+      }
+      this.room.replication.broadcast({ t: 'health', id, hp: actor.hp });
+      return true;
+    };
+    // Use the already-mutated owner attachment so the spent streak remains spent.
+    replenish(owner, ownerSocket, false);
+    for (const socket of this.room.ctx.getWebSockets()) {
+      if (socket === ownerSocket) continue;
+      const actor = socket.deserializeAttachment() || {};
+      if (actor.clientId !== effect.ownerId) replenish(actor, socket, false);
+    }
+    for (const actor of this.room.bots) replenish(actor, null, true);
   }
   killstreakStructures() {
     const buildings = (this.room.world.geometry.BUILDINGS || []).map((item) => ({
@@ -269,95 +388,79 @@ export class RewardsService {
     }
   }
   stepUfoKillstreak(effect, now, settings) {
-    if (now >= effect.nextAt && effect.victims.length < effect.maxVictims) {
+    if (now >= effect.nextAt && effect.victims.length < effect.maxVictims && now + 3200 <= effect.endsAt) {
       const candidates = this.killstreakEnemies(effect.ownerId, effect.ownerTeam, now).filter(
-        (entry) =>
-          actorIsOutdoors(this.room.world, entry.actor) &&
-          now >= finiteNumber(entry.actor.abductedUntil, 0) &&
-          !effect.victims.includes(entry.id),
+        (entry) => {
+          const actor = entry.actor;
+          return (
+            !actor.traversal && !actor.ladder &&
+            actorIsOutdoors(this.room.world, actor) &&
+            this.room.world.worldCollision.resolveCeilingCollision(
+              actor.y, actor.y + 13, actor.x, actor.z, 1.8, 0.34,
+            ).hit === false &&
+            now >= finiteNumber(actor.abductedUntil, 0) &&
+            !effect.victims.includes(entry.id)
+          );
+        },
       );
       if (candidates.length) {
         const entry = candidates[Math.floor(Math.random() * candidates.length)],
           actor = entry.actor,
           killAt = now + 3200;
-        actor.abductedUntil = killAt;
-        actor.abductedBy = effect.ownerId;
+        Object.assign(actor, {
+          abductedUntil: killAt, abductedBy: effect.ownerId,
+          ads: false, adsAmount: 0, crouched: false, sprinting: false, sliding: false,
+          slideUntil: 0, driveX: 0, driveZ: 0, moveSpeed: 0,
+          verticalVelocity: 0, knockVelocityX: 0, knockVelocityZ: 0,
+        });
         if (entry.socket) {
           entry.socket.serializeAttachment(actor);
-          sendJson(entry.socket, {
-            t: 'killstreakControl',
-            kind: 'ufo',
-            until: killAt,
-          });
+          sendJson(entry.socket, { t: 'killstreakControl', kind: 'ufo', until: killAt });
         }
         effect.victims.push(entry.id);
         effect.abductions.push({
-          targetId: entry.id,
-          killAt,
-          done: false,
+          targetId: entry.id, startAt: now, killAt,
+          deaths: finiteNumber(actor.deaths, 0), done: false,
         });
         this.room.replication.broadcast({
-          t: 'killstreakFx',
-          phase: 'ufoAbduct',
-          kind: 'ufo',
-          id: effect.id,
-          ownerId: effect.ownerId,
-          targetId: entry.id,
-          x: actor.x,
-          y: actor.y,
-          z: actor.z,
-          startAt: now,
-          killAt,
+          t: 'killstreakFx', phase: 'ufoAbduct', kind: 'ufo', id: effect.id,
+          ownerId: effect.ownerId, targetId: entry.id, x: actor.x, y: actor.y, z: actor.z,
+          startAt: now, killAt,
         });
       }
       effect.nextAt = now + 520;
     }
     for (const abduction of effect.abductions) {
-      if (abduction.done || now < abduction.killAt) continue;
-      abduction.done = true;
+      if (abduction.done) continue;
+      if (this.room.metaCache?.match?.status === 'ended') break;
       const entry = this.mutableCombatant(abduction.targetId);
-      if (!entry || entry.actor.hp <= 0) continue;
-      entry.actor.abductedUntil = 0;
-      entry.actor.abductedBy = '';
-      if (entry.isBot)
-        this.room.damage.damageBot(
-          entry.actor,
-          effect.ownerId,
-          999,
-          'ufo',
-          {
-            x: 0,
-            z: 0,
-            y: 8.5,
-          },
-          now,
-          '',
-          settings,
-          {
-            distance: 0,
-            source: null,
-          },
-        );
-      else
-        this.room.damage.damageHuman(
-          entry.socket,
-          entry.actor,
-          effect.ownerId,
-          999,
-          'ufo',
-          {
-            x: 0,
-            z: 0,
-            y: 8.5,
-          },
-          now,
-          '',
-          settings,
-          {
-            distance: 0,
-            source: null,
-          },
-        );
+      const actor = entry?.actor;
+      const sameLife = actor && actor.hp > 0 &&
+        finiteNumber(actor.deaths, 0) === abduction.deaths &&
+        actor.abductedBy === effect.ownerId &&
+        actor.abductedUntil === abduction.killAt;
+      if (sameLife && now < abduction.killAt) continue;
+      abduction.done = true;
+      // Never target a different life after a respawn or reconnect.
+      let captured = false;
+      if (sameLife) {
+        actor.abductedUntil = 0;
+        actor.abductedBy = '';
+        if (entry.socket) entry.socket.serializeAttachment(actor);
+        const knockback = { x: 0, z: 0, y: 0 },
+          metadata = { distance: 0, source: null, sourceTeam: effect.ownerTeam };
+        captured = !!(entry.isBot
+          ? this.room.damage.damageBot(actor, effect.ownerId, 999, 'ufo', knockback, now, '', settings, metadata)
+          : this.room.damage.damageHuman(entry.socket, actor, effect.ownerId, 999, 'ufo', knockback, now, '', settings, metadata));
+        captured = captured && actor.hp <= 0;
+      }
+      if (entry?.socket && !captured)
+        sendJson(entry.socket, { t: 'killstreakControl', kind: 'ufo', until: 0, cancelled: true });
+      this.room.replication.broadcast({
+        t: 'killstreakFx', phase: captured ? 'ufoCaptured' : 'ufoCancelled',
+        kind: 'ufo', id: effect.id, ownerId: effect.ownerId,
+        targetId: abduction.targetId, at: now,
+      });
     }
   }
   stepLightningKillstreak(effect, now, settings) {
@@ -390,7 +493,7 @@ export class RewardsService {
         })
         .sort((a, b) => a.d - b.d);
       const near = scored.filter((row) => row.d <= 7.5);
-      const pick = (near.length ? near : scored).slice(0, Math.min(4, (near.length ? near : scored).length));
+      const pick = near.slice(0, 4);
       if (pick.length) {
         const row = pick[Math.floor(Math.random() * pick.length)];
         structure = row.structure;
@@ -430,13 +533,13 @@ export class RewardsService {
       const actor = entry.actor,
         boltD = Math.hypot(finiteNumber(actor.x, 0) - x, finiteNumber(actor.z, 0) - z),
         structureD = rectDistance2D(actor.x, actor.z, structure),
-        d = Math.min(boltD, structureD);
+        d = Math.min(boltD, structureD + 0.55 * boltD);
       if (d > radius) continue;
-      const damage = this.room.effects.blastDamage(150, d, radius, 0.24, 0.36),
+      const damage = this.room.effects.blastDamage(130, d, radius, 0.24, 0.25),
         dx = finiteNumber(actor.x, 0) - x,
         dz = finiteNumber(actor.z, 0) - z,
         horizontal = Math.hypot(dx, dz) || 1,
-        force = 0.34 + 0.68 * Math.sqrt(clamp(damage / 150, 0, 1)),
+        force = 0.34 + 0.68 * Math.sqrt(clamp(damage / 130, 0, 1)),
         knockback = {
           x: (dx / horizontal) * 5.8 * force,
           z: (dz / horizontal) * 5.8 * force,
@@ -488,6 +591,7 @@ export class RewardsService {
     effect.nextAt = now + 650 + Math.floor(Math.random() * 190);
   }
   stepAsteroidKillstreak(effect, now, settings) {
+    const radius = effect.impactRadius || 8.2;
     for (const impact of effect.impacts) {
       if (!impact.warned && now >= impact.warnAt) {
         impact.warned = true;
@@ -501,14 +605,15 @@ export class RewardsService {
           x: impact.x,
           y,
           z: impact.z,
+          impactIndex: impact.index,
+          warnAt: impact.warnAt,
           impactAt: impact.impactAt,
-          radius: 8.2,
+          radius,
         });
       }
       if (impact.done || now < impact.impactAt) continue;
       impact.done = true;
-      const y = this.room.world.geometry.worldSupportHeight(impact.x, impact.z, 1000, false, 0.05) + 0.15,
-        radius = 8.2;
+      const y = this.room.world.geometry.worldSupportHeight(impact.x, impact.z, 1000, false, 0.05) + 0.15;
       this.applyKillstreakArea(
         effect.ownerId,
         effect.ownerTeam,
@@ -544,6 +649,7 @@ export class RewardsService {
         y,
         z: impact.z,
         radius,
+        impactIndex: impact.index,
         at: now,
       });
     }
@@ -553,7 +659,7 @@ export class RewardsService {
     const phase = 1.02 + 0.24 * Math.sin(effect.pulses * 1.73 + (effect.seed % 97) * 0.11),
       angle = (effect.seed % 6283) / 1000 + effect.pulses * 1.91,
       strength = Math.max(0.82, phase),
-      pushMagnitude = 1.72,
+      pushMagnitude = 1.12,
       pushX = Math.cos(angle) * pushMagnitude * strength,
       pushZ = Math.sin(angle) * pushMagnitude * strength;
     for (const entry of this.killstreakEnemies(effect.ownerId, effect.ownerTeam, now)) {
@@ -574,7 +680,7 @@ export class RewardsService {
       }
     }
     effect.pulses++;
-    effect.nextAt = now + 390;
+    effect.nextAt = now + 520;
   }
   stepSolarNukeKillstreak(effect, now, settings) {
     if (effect.blasted || now < effect.blastAt) return;
@@ -626,11 +732,13 @@ export class RewardsService {
   stepKillstreaks(now, settings) {
     for (let i = this.room.killstreakEffects.length - 1; i >= 0; i--) {
       const effect = this.room.killstreakEffects[i];
+      if (!effect) break;
       if (effect.kind === 'ufo') this.stepUfoKillstreak(effect, now, settings);
       else if (effect.kind === 'lightning') this.stepLightningKillstreak(effect, now, settings);
       else if (effect.kind === 'asteroids') this.stepAsteroidKillstreak(effect, now, settings);
       else if (effect.kind === 'earthquake') this.stepEarthquakeKillstreak(effect, now);
       else if (effect.kind === 'solarnuke') this.stepSolarNukeKillstreak(effect, now, settings);
+      if (!this.room.killstreakEffects.includes(effect)) break;
       const complete =
         effect.kind === 'ufo'
           ? now >= effect.endsAt && effect.abductions.every((item) => item.done)
@@ -640,7 +748,7 @@ export class RewardsService {
               ? effect.impacts.every((item) => item.done) || now >= effect.endsAt + 1000
               : now >= effect.endsAt;
       if (complete) {
-        this.room.replication.broadcast({
+        if (effect.kind !== 'recon') this.room.replication.broadcast({
           t: 'killstreakFx',
           phase: 'end',
           kind: effect.kind,
