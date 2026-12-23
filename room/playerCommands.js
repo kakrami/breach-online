@@ -1,3 +1,4 @@
+import { soccerStyle,soccerTarget,soccerDirection } from '../soccer-rules.js';
 import { PLAYER_HEIGHT } from '../world-geometry.js';
 import {
   weaponFamily,
@@ -496,6 +497,11 @@ export class PlayerCommandsService {
           resolvedSpec.projectileRadius,
         ),
         centerScale = i === 0 ? Math.max(1, finiteNumber(resolvedSpec.centerPelletDamageScale, 1)) : 1;
+      const soccer=weapon==='soccerBall'?soccerStyle(attachments):null;
+      const target=soccer?soccerTarget([launch.x,launch.y,launch.z],[launch.dx,launch.dy,launch.dz],
+        [...this.room.ctx.getWebSockets().map(peer=>peer.deserializeAttachment()),...this.room.bots].filter(p=>p&&!(p.clientId===me.clientId||p.id===me.clientId)&&!p.godMode&&now>=(p.spawnProtectedUntil||0)&&!combatantsAreFriendly(matchMode(meta.match),me.clientId,me.team,p.clientId||p.id,p.team)),
+        this.room.world.serverCollision,soccer):null;
+      const motion=target?soccerDirection([launch.x,launch.y,launch.z],target.path,spec.speed):null;
       this.room.projectiles.spawnBullet({
         mod: settings.mod,
         ownerId: me.clientId,
@@ -508,9 +514,10 @@ export class PlayerCommandsService {
         x: launch.x,
         y: launch.y,
         z: launch.z,
-        vx: launch.dx * spec.speed,
-        vy: launch.dy * spec.speed,
-        vz: launch.dz * spec.speed,
+        vx: motion?.velocity[0] ?? launch.dx * spec.speed,
+        vy: motion?.velocity[1] ?? launch.dy * spec.speed,
+        vz: motion?.velocity[2] ?? launch.dz * spec.speed,
+        soccerPath: target?.path, soccerTargetId:target?.actor.clientId||target?.actor.id,
         now,
         shotAt,
         targetRewindMs,

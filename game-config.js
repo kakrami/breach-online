@@ -1,7 +1,7 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.48';
-export const BUILD_ID = '20261223T200000Z';
-export const PROTOCOL_VERSION = 125;
+export const APP_VERSION = '4.14.49';
+export const BUILD_ID = '20261223T201100Z';
+export const PROTOCOL_VERSION = 126;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
 export const MAX_BOTS_PER_TEAM = 10;
@@ -158,8 +158,9 @@ export const WEAPON_ORDER = [
   'grenadeLauncher',
   'rpg',
   ...Object.keys(WEAPON_VARIANTS),
+  'soccerBall',
 ];
-export const PRIMARY_WEAPONS = ['assault', 'vanguard', 'kestrel', 'ump', 'cyclone', 'machineGun', 'sentry', 'battleRifle', 'warden', 'sniper', 'oracle', 'raptor', 'bulwark'];
+export const PRIMARY_WEAPONS = ['assault', 'vanguard', 'kestrel', 'ump', 'cyclone', 'machineGun', 'sentry', 'battleRifle', 'warden', 'sniper', 'oracle', 'raptor', 'bulwark', 'soccerBall'];
 export const SECONDARY_WEAPONS = ['pistol', 'sidekick', 'ember', 'akimbo1887', 'shotgun', 'scatter', 'semiShotgun', 'maul', 'grenadeLauncher', 'rpg', 'ion'];
 
 export const ATTACHMENT_SLOTS = Object.freeze([
@@ -170,6 +171,7 @@ export const ATTACHMENT_SLOTS = Object.freeze([
   'underbarrel',
   'stock',
   'display',
+  'foot',
 ]);
 // Digital HUD styles are fictional presentation options, independent of hardware.
 const displayPreset = (id, name, short, description, shape, color, weight) => Object.freeze({
@@ -178,6 +180,8 @@ const displayPreset = (id, name, short, description, shape, color, weight) => Ob
   display: Object.freeze({ shape, color, weight }),
 });
 export const ATTACHMENTS = Object.freeze({
+  messiFoot:Object.freeze({id:'messiFoot',slot:'foot',name:"MESSI'S LEFT FOOT",short:'10 · LEFT',description:'Curves around nearby edges · close to medium range',compatible:Object.freeze(['soccerBall'])}),
+  cristianoFoot:Object.freeze({id:'cristianoFoot',slot:'foot',name:"CRISTIANO'S RIGHT FOOT",short:'7 · RIGHT',description:'Power kick · all ranges · breaks through destructible cover',compatible:Object.freeze(['soccerBall']),mods:Object.freeze({bulletSpeed:1.76,reloadMs:1.1053,cooldownMs:1.1053,falloffEnd:55/24})}),
   displayHalo: displayPreset('displayHalo', 'HALO', 'HALO', 'Open segmented ring · clear center', 'ring', '#6de9f4', 1.7),
   displayCompass: displayPreset('displayCompass', 'COMPASS', 'COMPASS', 'Diagonal ticks · white', 'diagonal', '#ffffff', 1.65),
   displayFrame: displayPreset('displayFrame', 'FRAME', 'FRAME', 'Corner brackets · amber', 'bracket', '#ffc56c', 1.7),
@@ -600,6 +604,8 @@ export function normalizeWeaponAttachments(weapon, value = {}) {
       spec = ATTACHMENTS[id];
     out[slot] = spec && spec.slot === slot && (spec.compatible.includes(safe) || spec.compatible.includes(weaponFamily(safe))) ? id : '';
   }
+  if(safe==='soccerBall'&&!out.foot)out.foot='messiFoot';
+  else if(safe!=='soccerBall')delete out.foot;
   return out;
 }
 export function attachmentIdsForWeapon(weapon, value = {}) {
@@ -675,6 +681,7 @@ export function attachmentSoundScale(weapon, attachments = {}) {
   return Math.max(0.2, Math.min(1, scale));
 }
 export const WEAPON_SPECS = {
+  soccerBall:{name:'SOCCER BALL',short:'BALL',type:'ARCADE PRIMARY',mag:1,damage:100,playerPenetrationRetention:0,reloadMs:1900,cooldownMs:1900,bulletSpeed:25,lifetimeMs:3500,adsFov:70,adsInMs:100,adsOutMs:100,adsMoveSpeedScale:1,sprintOutMs:150,sprintAdsMs:100,pellets:1,headshotMultiplier:1,headshotMinDamage:100,falloffStart:24,falloffEnd:24,minDamageScale:1,recoilPitch:0,recoilYaw:0,firstShotRecoilScale:0,recoilMaxPitch:0,recoilRecovery:16,recoilRecoveryDelayMs:0,projectileRadius:.14},
   // Combat baseline: fast close-range lethality with clear handling/range roles.
   // adsInMs/adsOutMs drive the actual ADS transition and adsMoveSpeedScale is
   // enforced by both client prediction and server movement validation.
@@ -1041,6 +1048,7 @@ for (const [id, variant] of Object.entries(WEAPON_VARIANTS)) {
 // sustained-fire heat widen the cone around that center; they never offset the
 // cone sideways from the player's aim direction.
 export const WEAPON_ACCURACY = {
+  soccerBall:{hipDeg:0,adsDeg:0,moveDeg:0,adsMoveScale:0,airborneDeg:0,crouchScale:1,slideDeg:0,fireDeg:0,fireMaxDeg:0,heatRecoveryMs:200},
   pistol: {
     hipDeg: 1.05,
     adsDeg: 0.08,
@@ -1339,12 +1347,11 @@ const LOADOUT_CLASS_PRESETS = Object.freeze([
   }),
 ]);
 // Arcade melee choices are separate from firearm inventory/ammunition.
-export const MELEE_ORDER = Object.freeze(['sword', 'commando', 'glove', 'soccerBall']);
+export const MELEE_ORDER = Object.freeze(['sword', 'commando', 'glove']);
 export const MELEE_SPECS = Object.freeze({
   sword: Object.freeze({name:'Ninja Sword',short:'Ninja Sword',description:'One-hit sweeping strike. Longer recovery.',damage:100,reach:2.45,cone:.50,cooldownMs:950,push:2,lift:0}),
   commando: Object.freeze({name:'Commando',short:'Commando',description:'Fast, precise one-hit strike.',damage:100,reach:1.9,cone:.65,cooldownMs:575,push:1,lift:0}),
   glove: Object.freeze({name:'Punching Glove',short:'Glove',description:'One-hit punch at close range.',damage:100,reach:1.65,cone:.45,cooldownMs:410,push:3.5,lift:.4}),
-  soccerBall: Object.freeze({name:'Soccer Ball',short:'Soccer Ball',description:'One-hit dropkick launches the opponent. Longer recovery.',damage:100,reach:2.9,cone:.58,cooldownMs:1050,push:22,lift:12}),
 });
 export function normalizeMelee(value, fallback='commando') {
   return MELEE_ORDER.includes(value) ? value : MELEE_ORDER.includes(fallback) ? fallback : 'commando';

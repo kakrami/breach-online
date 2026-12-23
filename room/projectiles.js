@@ -1,3 +1,4 @@
+import {soccerStyle,soccerDirection} from '../soccer-rules.js';
 import { damageDetailsAlong } from './mapDetails.js';
 import { bossWeakpointActive, BOSS_WEAKPOINT } from '../moon-boss-rules.js';
 import {
@@ -44,7 +45,7 @@ export class ProjectilesService {
     consumeAmmo = true,
     primaryShot = consumeAmmo,
     botView,
-    playerView,
+    playerView, soccerPath, soccerTargetId,
   }) {
     const id = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
     const safe = safeWeapon(weapon),
@@ -53,6 +54,7 @@ export class ProjectilesService {
       weaponSpec = resolveWeaponSpec(safe, normalizedAttachments),
       bullet = {
         id,
+        soccerPath:soccerPath?.map(p=>p.slice()),soccerTargetId,
         ownerId,
         ownerTeam: normalizeTeam(ownerTeam),
         infectionSource: !!infectionSource,
@@ -148,7 +150,12 @@ export class ProjectilesService {
       const speed = Math.max(1, Math.hypot(bullet.vx, bullet.vy, bullet.vz));
       const maxStepSeconds = BULLET_MAX_SEGMENT_DISTANCE / speed;
       while (remaining > 1e-8 && !ended) {
-        const step = Math.min(maxStepSeconds, remaining);
+        const soccer=bullet.weapon==='soccerBall'?soccerStyle(bullet.attachments):null;
+        if(soccer && bullet.traveledDistance>=soccer.range+soccer.corner*2){this.endBullet(id,'expired');ended=true;break;}
+        const motion=soccerDirection([bullet.x,bullet.y,bullet.z],bullet.soccerPath,speed);
+        if(motion)[bullet.vx,bullet.vy,bullet.vz]=motion.velocity;
+        const step = Math.min(maxStepSeconds, remaining,motion?motion.distance/speed:Infinity,soccer?Math.max(0,(soccer.range+soccer.corner*2-bullet.traveledDistance)/speed):Infinity);
+        if(step<=1e-8){this.endBullet(id,'expired');ended=true;break;}
         remaining -= step;
         const segmentAt = targetAt - remaining * 1000;
         this.room.effects.applyRpgWander(bullet, segmentAt);
@@ -189,7 +196,7 @@ export class ProjectilesService {
             previousX,previousY,previousZ,segmentEndX,segmentEndY,segmentEndZ,
             bullet.projectileRadius,bullet.gameCoverKey,
           );
-          const worldT=coverPerk&&collision.segmentFirstArcadeCoverHit
+          const worldT=soccer?.breakCover&&collision.segmentFirstSolidSoccerT?collision.segmentFirstSolidSoccerT(previousX,previousY,previousZ,segmentEndX,segmentEndY,segmentEndZ,bullet.projectileRadius):coverPerk&&collision.segmentFirstArcadeCoverHit
             ? (coverHit?.t ?? null)
             : collision.segmentFirstWorldHitT(previousX,previousY,previousZ,segmentEndX,segmentEndY,segmentEndZ,bullet.projectileRadius);
           let nearest = null;
@@ -370,8 +377,8 @@ export class ProjectilesService {
               weaponZoneDamageScale(bullet.weapon, weakpoint ? 'upper' : hitZone) *
               (weakpoint ? BOSS_WEAKPOINT.damageScale : 1),
             baseDamage = Math.max(0, finiteNumber(bullet.damage, 0)) * energy * zoneScale,
-            headshot = hitZone === 'head',
-            hitDamage = weaponDamageAtDistance(
+            headshot = hitZone === 'head' || (soccer && bullet.soccerTargetId===targetId),
+            hitDamage = soccer ? Math.max(target.hp,bullet.damage) : weaponDamageAtDistance(
               bullet.weapon,
               baseDamage,
               bullet.traveledDistance,
@@ -379,9 +386,9 @@ export class ProjectilesService {
               bullet.attachments,
             );
           const knockback = {
-            x: (bullet.vx / horizontal) * 2.4 * energy,
-            z: (bullet.vz / horizontal) * 2.4 * energy,
-            y: (headshot ? 1.45 : 1.1) * Math.max(0.35, energy),
+            x: (bullet.vx / horizontal) * (soccer?22:2.4*energy),
+            z: (bullet.vz / horizontal) * (soccer?22:2.4*energy),
+            y: soccer?12:(headshot ? 1.45 : 1.1) * Math.max(0.35, energy),
           };
           const shieldBefore = target.shieldHp || 0;
           const damageApplied =
@@ -471,11 +478,12 @@ export class ProjectilesService {
           bullet.traveledDistance += epsilonDistance;
           if (epsilonT >= 1) segmentDone = true;
         }
+        if(!ended && motion && step*speed>=motion.distance-1e-5)bullet.soccerPath.shift();
         if (!ended && gravity > 0) bullet.vy -= gravity * step;
       }
       if (
         !ended &&
-        bullet.explosionRadius > 0 &&
+        (bullet.explosionRadius > 0 || bullet.weapon==='soccerBall') &&
         now - bullet.lastBroadcast >= EXPLOSIVE_PROJECTILE_BROADCAST_MS
       ) {
         bullet.lastBroadcast = now;

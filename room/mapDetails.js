@@ -37,7 +37,8 @@ function commit(room,state,hits){
 export function damageDetailsAlong(room,bullet,a,b,until){
   const state=stateFor(room);if(!state)return;
   bullet.detailHits ||= new Set();
-  commit(room,state,hitDetails((room.coverBase?.geometry || room.infectionDirector?.field?.base?.geometry || room.world.geometry),state,a,b,until,bullet.projectileRadius,bullet.detailHits));
+  const hits=hitDetails((room.coverBase?.geometry || room.infectionDirector?.field?.base?.geometry || room.world.geometry),state,a,b,until,bullet.projectileRadius,bullet.detailHits);
+  commit(room,state,bullet.weapon==='soccerBall'&&bullet.attachments?.foot==='cristianoFoot'?hits.map(h=>({...h,hp:0})):hits);
 }
 export function breakDetailsNear(room,origin,radius){
   const state=stateFor(room);if(!state)return;

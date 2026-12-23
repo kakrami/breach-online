@@ -1022,7 +1022,7 @@ export class InfectionDirector {
     }
     let damage = Math.max(0, Number(amount) || 0);
     if (!damage) return false;
-    const melee=MELEE_ORDER.includes(weapon);
+    const melee=MELEE_ORDER.includes(weapon)||weapon==='soccerBall';
     if (p.infected && !melee && infectionAbilityActive(p, now) && p.infectionClass === 'brute') damage *= 0.5;
     const armor = melee ? 0 : Math.min(p.armor || 0, damage * 0.5);
     p.armor = Math.max(0, (p.armor || 0) - armor);

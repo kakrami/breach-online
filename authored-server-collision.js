@@ -347,6 +347,7 @@ export function createAuthoredServerCollision(world) {
               continue;
             const obstacle = entry.obstacle;
             const arcadeKey=arcadeQuery ? arcadePanelKey(obstacle) : null;
+            if(arcadeQuery?.ignoreBreakable && obstacle.breakableId)continue;
             if(arcadeKey && arcadeKey===arcadeQuery?.skipKey)continue;
             let t = null;
             if (obstacle.type === 'box')
@@ -438,6 +439,11 @@ export function createAuthoredServerCollision(world) {
     return obstacle;
   }
 
+  function segmentFirstSolidSoccerT(x1,y1,z1,x2,y2,z2,radius=0) {
+    const obstacle=segmentFirstObstacleT(x1,y1,z1,x2,y2,z2,radius,false,{ignoreBreakable:true});
+    const terrain=segmentTerrainFirstT(x1,y1,z1,x2,y2,z2,0.04,radius);
+    return terrain==null?(obstacle?.t??null):Math.min(terrain,obstacle?.t??Infinity);
+  }
   function segmentFirstWorldOcclusionT(x1, y1, z1, x2, y2, z2) {
     const obstacle = segmentFirstObstacleT(x1, y1, z1, x2, y2, z2);
     const terrain = segmentTerrainFirstT(x1, y1, z1, x2, y2, z2, 0.35);
@@ -487,6 +493,7 @@ export function createAuthoredServerCollision(world) {
     segmentFirstObstacleT,
     segmentFirstWorldHitT,
     segmentFirstArcadeCoverHit,
+    segmentFirstSolidSoccerT,
     segmentFirstWorldOcclusionT,
     blastHasLineOfSight,
     segmentHitsObstacle,
