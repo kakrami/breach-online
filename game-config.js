@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.64';
-export const BUILD_ID = '20261224T044319Z';
+export const APP_VERSION = '4.14.65';
+export const BUILD_ID = '20261224T052720Z';
 export const PROTOCOL_VERSION = 129;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -29,6 +29,7 @@ export const SUPPLY_HOLD_MS = 1800;
 export const DEVOURER_DURATION_MS = 40000;
 export const DEVOURER_SCALE = 3;
 export const DEVOURER_SPEED = 14;
+export const DEVOURER_EMERGED_SPEED = 22;
 export const DEVOURER_COOLDOWN_MS = 1000;
 export const DEVOURER_RISE_MS = 320;
 export const DEVOURER_EMERGE_MS = 5000;
@@ -86,7 +87,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
   }),
   devourer: Object.freeze({
     id: 'devourer', name: 'THE DEVOURER', short: 'WORM', kills: 8,
-    targeted: false, targetRadius: 3.2 * DEVOURER_SCALE,
+    targeted: false, targetRadius: 3.6 * DEVOURER_SCALE,
     description: 'Burrow for 40 seconds. Emerge for 5 seconds, then recover for 1 second. Solid structures provide shelter.',
   }),
   solarnuke: Object.freeze({
