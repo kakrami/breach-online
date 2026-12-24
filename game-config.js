@@ -1,7 +1,7 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.59';
-export const BUILD_ID = '20261223T220859Z';
-export const PROTOCOL_VERSION = 126;
+export const APP_VERSION = '4.14.60';
+export const BUILD_ID = '20261224T020303Z';
+export const PROTOCOL_VERSION = 127;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
 export const MAX_BOTS_PER_TEAM = 10;
@@ -27,10 +27,10 @@ export const SUPPLY_FLIGHT_MS = 3400;
 export const SUPPLY_CLAIM_RADIUS = 2.4;
 export const SUPPLY_HOLD_MS = 1800;
 export const DEVOURER_DURATION_MS = 20000;
-export const DEVOURER_SPEED = 22;
-export const DEVOURER_ERUPTION_MS = 850;
-export const DEVOURER_COOLDOWN_MS = 3700;
-export const DEVOURER_MAX_ERUPTIONS = 3;
+export const DEVOURER_SPEED = 14;
+export const DEVOURER_TURN_RATE = 2.65;
+export const DEVOURER_COOLDOWN_MS = 950;
+export const DEVOURER_SWALLOW_MS = 520;
 export const KILLSTREAK_ORDER = Object.freeze(['recon', 'resupply', 'ufo', 'earthquake', 'lightning', 'asteroids', 'devourer', 'solarnuke']);
 export const KILLSTREAK_SPECS = Object.freeze({
   recon: Object.freeze({
@@ -85,8 +85,8 @@ export const KILLSTREAK_SPECS = Object.freeze({
   }),
   devourer: Object.freeze({
     id: 'devourer', name: 'THE DEVOURER', short: 'WORM', kills: 12,
-    targeted: true, targetRadius: 6.5,
-    description: 'Control a giant burrowing sandworm for 20 seconds. Steer it and erupt three times. Solid cover protects enemies.',
+    targeted: false, targetRadius: 3.2,
+    description: 'Ride the giant sandworm for 20 seconds. Steer it into enemies to swallow them. Solid structures provide shelter.',
   }),
   solarnuke: Object.freeze({
     id: 'solarnuke',
