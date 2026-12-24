@@ -1,7 +1,7 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.60';
-export const BUILD_ID = '20261224T020303Z';
-export const PROTOCOL_VERSION = 127;
+export const APP_VERSION = '4.14.61';
+export const BUILD_ID = '20261224T030820Z';
+export const PROTOCOL_VERSION = 128;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
 export const MAX_BOTS_PER_TEAM = 10;
@@ -28,10 +28,10 @@ export const SUPPLY_CLAIM_RADIUS = 2.4;
 export const SUPPLY_HOLD_MS = 1800;
 export const DEVOURER_DURATION_MS = 20000;
 export const DEVOURER_SPEED = 14;
-export const DEVOURER_TURN_RATE = 2.65;
-export const DEVOURER_COOLDOWN_MS = 950;
-export const DEVOURER_SWALLOW_MS = 520;
-export const KILLSTREAK_ORDER = Object.freeze(['recon', 'resupply', 'ufo', 'earthquake', 'lightning', 'asteroids', 'devourer', 'solarnuke']);
+export const DEVOURER_COOLDOWN_MS = 1500;
+export const DEVOURER_RISE_MS = 320;
+export const DEVOURER_EMERGE_MS = 940;
+export const KILLSTREAK_ORDER = Object.freeze(['recon', 'resupply', 'ufo', 'earthquake', 'lightning', 'devourer', 'asteroids', 'solarnuke']);
 export const KILLSTREAK_SPECS = Object.freeze({
   recon: Object.freeze({
     id: 'recon',
@@ -84,9 +84,9 @@ export const KILLSTREAK_SPECS = Object.freeze({
     description: 'Choose a zone for a rapid meteor barrage.',
   }),
   devourer: Object.freeze({
-    id: 'devourer', name: 'THE DEVOURER', short: 'WORM', kills: 12,
+    id: 'devourer', name: 'THE DEVOURER', short: 'WORM', kills: 8,
     targeted: false, targetRadius: 3.2,
-    description: 'Ride the giant sandworm for 20 seconds. Steer it into enemies to swallow them. Solid structures provide shelter.',
+    description: 'Burrow for 20 seconds. Emerge to swallow enemies in front of you. Solid structures provide shelter.',
   }),
   solarnuke: Object.freeze({
     id: 'solarnuke',
