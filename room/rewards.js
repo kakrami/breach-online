@@ -411,20 +411,20 @@ export class RewardsService {
     if(!effect||socket!==effect.ownerSocket||actor.hp<=0||actor.replaced||now>=effect.endsAt||effect.session!==this.room.metaCache?.match?.sessionId)return false;
     if(payload.action==='exit'){effect.endsAt=now;return true;}
     if(payload.action==='attack'){
-      if(effect.attack||now<effect.nextSwallow||now+DEVOURER_EMERGE_MS>effect.endsAt||!Number.isFinite(payload.heading))return false;
+      if(effect.attack||now<effect.nextSwallow||now+DEVOURER_RISE_MS>effect.endsAt||!Number.isFinite(payload.heading))return false;
       if(this.room.world.worldCollision?.worldBlockedAt(effect.x,effect.z,effect.y,3,1.2)||
         !actorIsOutdoors(this.room.world,effect)||
         this.room.world.serverCollision?.segmentFirstWorldOcclusionT(effect.x,effect.y+.15,effect.z,effect.x,effect.y+5,effect.z)!=null){sendJson(socket,{t:'devourerNotice',reason:'cover'});return false;}
       effect.heading=Math.atan2(Math.sin(payload.heading),Math.cos(payload.heading));
-      effect.attack={startedAt:now,impactAt:now+DEVOURER_RISE_MS,endsAt:now+DEVOURER_EMERGE_MS,done:false};
-      effect.nextSwallow=now+DEVOURER_COOLDOWN_MS;
+      effect.attack={startedAt:now,impactAt:now+DEVOURER_RISE_MS,endsAt:Math.min(effect.endsAt,now+DEVOURER_EMERGE_MS),nextBite:now+DEVOURER_RISE_MS};
+      effect.nextSwallow=effect.attack.endsAt+DEVOURER_COOLDOWN_MS;
       this.room.replication.broadcast({t:'killstreakFx',kind:'devourer',phase:'emerge',id:effect.id,ownerId:effect.ownerId,ownerTeam:effect.ownerTeam,x:effect.x,y:effect.y,z:effect.z,heading:effect.heading,attack:effect.attack,nextSwallow:effect.nextSwallow,endsAt:effect.endsAt});
       return true;
     }
     if(payload.action!=='steer'||!Number.isFinite(payload.x)||!Number.isFinite(payload.z)||!Number.isFinite(payload.heading))return false;
     const x=clamp(payload.x,-1,1),z=clamp(payload.z,-1,1),n=Math.max(1,Math.hypot(x,z));
     effect.moveX=x/n;effect.moveZ=z/n;effect.inputAt=now;
-    if(!effect.attack)effect.heading=Math.atan2(Math.sin(payload.heading),Math.cos(payload.heading));
+    effect.heading=Math.atan2(Math.sin(payload.heading),Math.cos(payload.heading));
     return true;
   }
   stepDevourer(effect,now,settings){
@@ -433,18 +433,20 @@ export class RewardsService {
     const dt=Math.min(.2,Math.max(0,(now-effect.lastAt)/1000));effect.lastAt=now;
     const g=this.room.world.geometry,limit=Math.max(8,g.ARENA_LIMIT||80)-2;
     const active=now-effect.inputAt<420,ox=effect.x,oz=effect.z;
-    if(effect.attack?.done&&now>=effect.attack.endsAt)effect.attack=null;
-    if(!effect.attack&&active){
-      // Underground, movement is independent of the camera and the worm can pass beneath cover.
-      effect.x=clamp(effect.x+effect.moveX*DEVOURER_SPEED*dt,-limit,limit);
-      effect.z=clamp(effect.z+effect.moveZ*DEVOURER_SPEED*dt,-limit,limit);
-      effect.y=g.terrainHeight(effect.x,effect.z);
+    if(effect.attack&&now>=effect.attack.endsAt)effect.attack=null;
+    if(active){
+      const speed=DEVOURER_SPEED*(effect.attack?.endsAt>now?.72:1);
+      const steps=Math.max(1,Math.ceil(speed*dt/.45));
+      for(let i=0;i<steps;i++){
+        const nx=clamp(effect.x+effect.moveX*speed*dt/steps,-limit,limit),nz=clamp(effect.z+effect.moveZ*speed*dt/steps,-limit,limit),ny=g.terrainHeight(nx,nz);
+        if(effect.attack&&(this.room.world.worldCollision?.worldMoveBlockedAt(nx,nz,ny,effect.x,effect.z,3,1.25,effect.y)||!actorIsOutdoors(this.room.world,{x:nx,y:ny,z:nz})||this.room.world.serverCollision?.segmentFirstWorldOcclusionT(nx,ny+.15,nz,nx,ny+5,nz)!=null))break;
+        effect.x=nx;effect.z=nz;effect.y=ny;
+      }
     }
     effect.moving=Math.hypot(effect.x-ox,effect.z-oz)>.001;
     if(effect.moving)effect.travelHeading=Math.atan2(ox-effect.x,oz-effect.z);
     const attack=effect.attack;
-    if(attack&&!attack.done&&now>=attack.impactAt){
-      attack.done=true;
+    if(attack&&now>=attack.nextBite&&now<attack.endsAt){
       const dx=-Math.sin(effect.heading),dz=-Math.cos(effect.heading),mx=effect.x+dx*1.45,mz=effect.z+dz*1.45;
       const candidates=this.killstreakEnemies(effect.ownerId,effect.ownerTeam,now).map(entry=>({entry,d:Math.hypot(entry.actor.x-mx,entry.actor.z-mz)})).sort((a,b)=>a.d-b.d);
       for(const {entry,d} of candidates){
@@ -453,7 +455,7 @@ export class RewardsService {
         if((a.x-effect.x)*dx+(a.z-effect.z)*dz<-.3)continue;
         if(this.room.world.serverCollision?.segmentFirstWorldOcclusionT(a.x,a.y+.9,a.z,a.x,a.y+12,a.z)!=null)continue;
         if(this.room.world.serverCollision?.blastHasLineOfSight(effect.x,effect.y+1.1,effect.z,a.x,a.y+.9,a.z)===false)continue;
-        effect.swallowed++;
+        attack.nextBite=now+650;effect.swallowed++;
         const victim={x:a.x,y:a.y,z:a.z,team:a.team};
         const cinematic={kind:'devourer',id:effect.id,x:effect.x,y:effect.y,z:effect.z,heading:effect.heading,victim,warnAt:attack.startedAt,impactAt:now,attack:{...attack}};
         this.room.replication.broadcast({t:'killstreakFx',kind:'devourer',phase:'swallow',id:effect.id,ownerId:effect.ownerId,ownerTeam:effect.ownerTeam,x:effect.x,y:effect.y,z:effect.z,heading:effect.heading,victim,at:now,attack,nextSwallow:effect.nextSwallow,swallowed:effect.swallowed,endsAt:effect.endsAt});

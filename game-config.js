@@ -1,7 +1,7 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.61';
-export const BUILD_ID = '20261224T030820Z';
-export const PROTOCOL_VERSION = 128;
+export const APP_VERSION = '4.14.62';
+export const BUILD_ID = '20261224T030922Z';
+export const PROTOCOL_VERSION = 129;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
 export const MAX_BOTS_PER_TEAM = 10;
@@ -28,9 +28,9 @@ export const SUPPLY_CLAIM_RADIUS = 2.4;
 export const SUPPLY_HOLD_MS = 1800;
 export const DEVOURER_DURATION_MS = 20000;
 export const DEVOURER_SPEED = 14;
-export const DEVOURER_COOLDOWN_MS = 1500;
+export const DEVOURER_COOLDOWN_MS = 2000;
 export const DEVOURER_RISE_MS = 320;
-export const DEVOURER_EMERGE_MS = 940;
+export const DEVOURER_EMERGE_MS = 4000;
 export const KILLSTREAK_ORDER = Object.freeze(['recon', 'resupply', 'ufo', 'earthquake', 'lightning', 'devourer', 'asteroids', 'solarnuke']);
 export const KILLSTREAK_SPECS = Object.freeze({
   recon: Object.freeze({
