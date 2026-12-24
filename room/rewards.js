@@ -417,11 +417,11 @@ export class RewardsService {
     if(payload.action==='exit'){effect.endsAt=now;return true;}
     if(payload.action==='attack'){
       if(effect.attack||now<effect.nextSwallow||now+DEVOURER_RISE_MS>effect.endsAt||!Number.isFinite(payload.heading))return false;
-      if(this.room.world.worldCollision?.worldBlockedAt(effect.x,effect.z,effect.y,5,2.0)||
+      const buried=!!(this.room.world.worldCollision?.worldBlockedAt(effect.x,effect.z,effect.y,5,2.0)||
         !actorIsOutdoors(this.room.world,effect)||
-        this.room.world.serverCollision?.segmentFirstWorldOcclusionT(effect.x,effect.y+.15,effect.z,effect.x,effect.y+8,effect.z)!=null){sendJson(socket,{t:'devourerNotice',reason:'cover'});return false;}
+        this.room.world.serverCollision?.segmentFirstWorldOcclusionT(effect.x,effect.y+.15,effect.z,effect.x,effect.y+8,effect.z)!=null);
       effect.heading=Math.atan2(Math.sin(payload.heading),Math.cos(payload.heading));
-      effect.attack={startedAt:now,impactAt:now+DEVOURER_RISE_MS,endsAt:Math.min(effect.endsAt,now+DEVOURER_EMERGE_MS),nextBite:now+DEVOURER_RISE_MS};
+      effect.attack={startedAt:now,impactAt:now+DEVOURER_RISE_MS,endsAt:Math.min(effect.endsAt,now+DEVOURER_EMERGE_MS),nextBite:now+DEVOURER_RISE_MS,buried,resurfaceAt:0};
       effect.nextSwallow=effect.attack.endsAt+DEVOURER_COOLDOWN_MS;
       this.room.replication.broadcast({t:'killstreakFx',kind:'devourer',phase:'emerge',id:effect.id,ownerId:effect.ownerId,ownerTeam:effect.ownerTeam,x:effect.x,y:effect.y,z:effect.z,heading:effect.heading,attack:effect.attack,nextSwallow:effect.nextSwallow,endsAt:effect.endsAt});
       return true;
@@ -440,24 +440,24 @@ export class RewardsService {
     const active=now-effect.inputAt<420,ox=effect.x,oz=effect.z;
     if(effect.attack&&now>=effect.attack.endsAt)effect.attack=null;
     if(active){
-      const speed=effect.attack&&now>=effect.attack.impactAt?DEVOURER_EMERGED_SPEED:DEVOURER_SPEED;
-      const steps=Math.max(1,Math.ceil(speed*dt/.45));
-      for(let i=0;i<steps;i++){
-        const nx=clamp(effect.x+effect.moveX*speed*dt/steps,-limit,limit),nz=clamp(effect.z+effect.moveZ*speed*dt/steps,-limit,limit),ny=g.terrainHeight(nx,nz);
-        const clear=(x,z,y)=>!effect.attack||(!this.room.world.worldCollision?.worldMoveBlockedAt(x,z,y,effect.x,effect.z,5,2.0,effect.y)&&actorIsOutdoors(this.room.world,{x,y,z})&&this.room.world.serverCollision?.segmentFirstWorldOcclusionT(x,y+.15,z,x,y+8,z)==null);
-        if(!clear(nx,nz,ny)){
-          const yx=g.terrainHeight(nx,effect.z),yz=g.terrainHeight(effect.x,nz);
-          if(Math.abs(nx-effect.x)>.001&&clear(nx,effect.z,yx)){effect.x=nx;effect.y=yx;continue;}
-          if(Math.abs(nz-effect.z)>.001&&clear(effect.x,nz,yz)){effect.z=nz;effect.y=yz;continue;}
-          break;
-        }
-        effect.x=nx;effect.z=nz;effect.y=ny;
-      }
+      const speed=effect.attack&&!effect.attack.buried&&now>=effect.attack.impactAt?DEVOURER_EMERGED_SPEED:DEVOURER_SPEED;
+      // The creature moves through the earth, so walls do not block its travel.
+      // Its mouth only surfaces at locations with clearance, even mid-attack.
+      effect.x=clamp(effect.x+effect.moveX*speed*dt,-limit,limit);
+      effect.z=clamp(effect.z+effect.moveZ*speed*dt,-limit,limit);
+      effect.y=g.terrainHeight(effect.x,effect.z);
+    }
+    if(effect.attack){
+      const sheltered=this.room.world.worldCollision?.worldBlockedAt(effect.x,effect.z,effect.y,5,2.0)||
+        !actorIsOutdoors(this.room.world,effect)||
+        this.room.world.serverCollision?.segmentFirstWorldOcclusionT(effect.x,effect.y+.15,effect.z,effect.x,effect.y+8,effect.z)!=null;
+      if(sheltered){effect.attack.buried=true;effect.attack.resurfaceAt=0;}
+      else if(effect.attack.buried){effect.attack.buried=false;effect.attack.resurfaceAt=now+DEVOURER_RISE_MS;}
     }
     effect.moving=Math.hypot(effect.x-ox,effect.z-oz)>.001;
     if(effect.moving)effect.travelHeading=Math.atan2(ox-effect.x,oz-effect.z);
     const attack=effect.attack;
-    if(attack&&now>=attack.nextBite&&now<attack.endsAt){
+    if(attack&&!attack.buried&&now>=(attack.resurfaceAt||0)&&now>=attack.nextBite&&now<attack.endsAt){
       const dx=-Math.sin(effect.heading),dz=-Math.cos(effect.heading),mx=effect.x+dx*1.45*DEVOURER_SCALE,mz=effect.z+dz*1.45*DEVOURER_SCALE;
       const candidates=this.killstreakEnemies(effect.ownerId,effect.ownerTeam,now).map(entry=>({entry,d:Math.hypot(entry.actor.x-mx,entry.actor.z-mz)})).sort((a,b)=>a.d-b.d);
       for(const {entry,d} of candidates){
