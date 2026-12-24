@@ -5,6 +5,7 @@ export const {
   resolveCeilingCollision,
   recoverBoxOverlap,
   worldBlockerAt,
+  slideAlongContact,
   worldBlockedAt,
   worldMoveBlockedAt,
   worldHeightExpansionBlockedAt,

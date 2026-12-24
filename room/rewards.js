@@ -454,8 +454,12 @@ export class RewardsService {
       const clear=(x,z)=>Math.abs(x)<=limit&&Math.abs(z)<=limit&&(!effect.attack||this.devourerClear(x,z));
       const collision=this.room.world.worldCollision;
       const slide=effect.attack&&collision?.slideAlongContact?
-        (x,z,y,dx,dz)=>collision.slideAlongContact(x,z,g.terrainHeight(x+dx,z+dz),dx,dz,10.5,5.55,true):null;
-      advanceDevourer(effect,dt,distance,clear,slide);
+        (x,z,y,dx,dz)=>collision.slideAlongContact(x,z,g.terrainHeight(x,z),dx,dz,10.5,5.55,true,g.terrainHeight(x+dx,z+dz)):null;
+      const blocked=effect.attack&&collision?.worldMoveBlockedAt?
+        (x,z,y,fx,fz)=>Math.abs(x)>limit||Math.abs(z)>limit||
+          !actorIsOutdoors(this.room.world,{x,y:g.terrainHeight(x,z),z})||
+          collision.worldMoveBlockedAt(x,z,g.terrainHeight(x,z),fx,fz,10.5,5.55,g.terrainHeight(fx,fz),true):null;
+      advanceDevourer(effect,dt,distance,clear,slide,blocked);
       effect.y=g.terrainHeight(effect.x,effect.z);
     }
     effect.moving=Math.hypot(effect.x-ox,effect.z-oz)>.001;

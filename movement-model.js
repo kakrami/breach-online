@@ -140,25 +140,56 @@ export function sweepHorizontalMovement({
   for (let i = 0; i < steps; i += 1) {
     const fromX = px,
       fromZ = pz;
-    // Try the intended vector first. If a corner blocks it, fall back to axis
-    // slides so the capsule glides along walls instead of catching on corners.
+    // Consume the clear part of a step, then clip the remaining vector
+    // against contact planes. Repeat for adjoining walls/corners.
     if (attempt(px + sx, pz + sz, fromX, fromZ)) continue;
-
     blockedAny = true;
-    let moved=false,contact=null;
-    if(slideAlongContact){
-      const slide=contact=slideAlongContact(px,pz,py,sx,sz);
-      if(slide&&Math.hypot(slide.x,slide.z)>1e-7)moved=attempt(px+slide.x,pz+slide.z,px,pz);
-    }
-    if(!moved&&!contact){
+    if(!slideAlongContact){
       const xFirst=Math.abs(sx)>=Math.abs(sz);
-      if(xFirst){
-        if(Math.abs(sx)>1e-9)moved=attempt(px+sx,pz,px,pz)||moved;
-        if(Math.abs(sz)>1e-9)moved=attempt(px,pz+sz,px,pz)||moved;
-      }else{
-        if(Math.abs(sz)>1e-9)moved=attempt(px,pz+sz,px,pz)||moved;
-        if(Math.abs(sx)>1e-9)moved=attempt(px+sx,pz,px,pz)||moved;
+      if(xFirst){if(Math.abs(sx)>1e-9)attempt(px+sx,pz,px,pz);if(Math.abs(sz)>1e-9)attempt(px,pz+sz,px,pz);}
+      else {if(Math.abs(sz)>1e-9)attempt(px,pz+sz,px,pz);if(Math.abs(sx)>1e-9)attempt(px+sx,pz,px,pz);}
+      followGround();
+      continue;
+    }
+    let moved=false, vx=sx, vz=sz;
+    const planes=[];
+    for(let contactIndex=0;contactIndex<3;contactIndex++){
+      if(Math.hypot(vx,vz)<1e-7)break;
+      const ox=px,oz=pz,oy=py;
+      if(contactIndex>0&&attempt(ox+vx,oz+vz,ox,oz)){moved=true;break;}
+      let lo=0,hi=1;
+      for(let j=0;j<8;j++){
+        const t=(lo+hi)/2,tx=ox+vx*t,tz=oz+vz*t;
+        if(blocked(tx,tz,supportYFor(tx,tz),ox,oz,oy)) hi=t;
+        else lo=t;
       }
+      if(lo>0&&attempt(ox+vx*lo,oz+vz*lo,ox,oz))moved=true;
+      const rx=vx*(1-lo),rz=vz*(1-lo);
+      const contact=slideAlongContact?.(px,pz,py,rx,rz,supportYFor(px+rx,pz+rz));
+      if(contact&&Math.hypot(contact.x,contact.z)>1e-7){
+        if(Number.isFinite(contact.nx)&&Number.isFinite(contact.nz))planes.push(contact);
+        vx=contact.x;vz=contact.z;
+        // Projection onto a second plane must not re-enter the first.
+        for(const p of planes){
+          const into=vx*p.nx+vz*p.nz;
+          if(into<0){vx-=into*p.nx;vz-=into*p.nz;}
+        }
+        if(planes.some(p=>vx*p.nx+vz*p.nz < -1e-7))break;
+        if(Math.hypot(vx,vz)>Math.hypot(rx,rz)+1e-7)break;
+        continue;
+      }
+      if(contact)break; // Head-on impact has no tangential component.
+      // Actor contacts and restricted regions may not expose a normal.
+      // Try the valid components of the remaining input, without a detour.
+      const xFirst=Math.abs(rx)>=Math.abs(rz);
+      if(xFirst){
+        if(Math.abs(rx)>1e-9)moved=attempt(px+rx,pz,px,pz)||moved;
+        if(Math.abs(rz)>1e-9)moved=attempt(px,pz+rz,px,pz)||moved;
+      }else{
+        if(Math.abs(rz)>1e-9)moved=attempt(px,pz+rz,px,pz)||moved;
+        if(Math.abs(rx)>1e-9)moved=attempt(px+rx,pz,px,pz)||moved;
+      }
+      break;
     }
     if (!moved) followGround();
   }

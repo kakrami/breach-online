@@ -314,27 +314,28 @@ export function createAuthoredWorldCollision(world) {
     return -Math.min(p.x + hx, hx - p.x, p.z + hz, hz - p.z);
   }
 
-  // Conventional sweep-and-slide: remove the inward component along the
-  // actual surface normal. No arbitrary headings, pathfinding, or lateral boost.
-  function slideAlongContact(x,z,y,dx,dz,height=PLAYER_HEIGHT,radius=PLAYER_RADIUS,ignoreEdible=false){
-    const px=x+dx,pz=z+dz,c=worldBlockerAt(px,pz,y,height,radius,ignoreEdible);
+  // Contact normals belong to the point of first contact, not the
+  // rejected endpoint (which can be beyond a rounded corner).
+  function slideAlongContact(x,z,y,dx,dz,height=PLAYER_HEIGHT,radius=PLAYER_RADIUS,ignoreEdible=false,targetY=y){
+    const px=x+dx,pz=z+dz,c=worldBlockerAt(px,pz,targetY,height,radius,ignoreEdible);
     if(!c)return null;
     let nx=0,nz=0;
     if(c.type==='boundary'){
-      if(Math.abs(px)>ARENA_LIMIT-radius)nx=-Math.sign(px);
-      else if(Math.abs(pz)>ARENA_LIMIT-radius)nz=-Math.sign(pz);
+      const limit=ARENA_LIMIT-Math.max(0,radius-HORIZONTAL_SKIN);
+      if(Math.abs(px)>limit)nx=-Math.sign(px);
+      if(Math.abs(pz)>limit)nz=-Math.sign(pz);
     }else{
-      // The gradient of signed distance is the local contact normal, also
-      // for rotated boxes, rounded props, ramps and corners.
-      const eps=.005,b={};
-      nx=horizontalSignedDistance(c,b,px+eps,pz)-horizontalSignedDistance(c,b,px-eps,pz);
-      nz=horizontalSignedDistance(c,b,px,pz+eps)-horizontalSignedDistance(c,b,px,pz-eps);
+      const eps=.0005,b={};
+      nx=horizontalSignedDistance(c,b,x+eps,z)-horizontalSignedDistance(c,b,x-eps,z);
+      nz=horizontalSignedDistance(c,b,x,z+eps)-horizontalSignedDistance(c,b,x,z-eps);
     }
-    const n=Math.hypot(nx,nz);if(n<1e-7)return {x:0,z:0};
-    nx/=n;nz/=n;const into=dx*nx+dz*nz;
-    if(into>=-1e-7)return {x:0,z:0};
-    const vx=dx-into*nx,vz=dz-into*nz;
-    return {x:vx,z:vz};
+    const n=Math.hypot(nx,nz);
+    if(n<1e-7)return null;
+    nx/=n;nz/=n;
+    const into=dx*nx+dz*nz;
+    // A preexisting overlap must not consume motion pointing out of it.
+    if(into>=-1e-9)return null;
+    return {x:dx-into*nx,z:dz-into*nz,nx,nz};
   }
   function colliderBlocksAt(collider, b, x, z, y, height, effectiveRadius) {
     if (collider.type === 'ramp') {
@@ -364,6 +365,7 @@ export function createAuthoredWorldCollision(world) {
     height = PLAYER_HEIGHT,
     radius = PLAYER_RADIUS,
     fromY = y,
+    ignoreEdible = false,
   ) {
     const px = Number(x),
       pz = Number(z),
@@ -406,7 +408,7 @@ export function createAuthoredWorldCollision(world) {
             entry.visit = stamp;
             const c = entry.collider;
             const b = entry.bounds;
-            if (!colliderBlocksAt(c, b, px, pz, py, h, effectiveRadius)) continue;
+            if ((ignoreEdible && c.edibleId) || !colliderBlocksAt(c, b, px, pz, py, h, effectiveRadius)) continue;
             const wasBlocked = colliderBlocksAt(c, b, fx, fz, fpy, h, effectiveRadius);
             if (!wasBlocked) return true;
             const before = horizontalSignedDistance(c, b, fx, fz),
