@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.70';
-export const BUILD_ID = '20261224T070657Z';
+export const APP_VERSION = '4.14.71';
+export const BUILD_ID = '20261224T071059Z';
 export const PROTOCOL_VERSION = 131;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -39,7 +39,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
     short: 'RECON',
     kills: 3,
     targeted: false,
-    description: 'Reveals enemies on your minimap for 25 seconds. Shared with allies.',
+    description: 'Reveals enemies on the team minimap for 25 seconds.',
   }),
   resupply: Object.freeze({
     id: 'resupply',
@@ -47,7 +47,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
     short: 'SUPPLY',
     kills: 4,
     targeted: false,
-    description: 'A friendly UFO delivers a mystery crate. Hold interact to claim a random bonus killstreak. Anyone can steal it.',
+    description: 'UFO drops a random streak. Hold interact to claim it before rivals.',
   }),
   ufo: Object.freeze({
     id: 'ufo',
@@ -71,7 +71,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
     short: 'QUAKE',
     kills: 6,
     targeted: false,
-    description: 'Shakes the entire battlefield, disrupting enemy aim and movement while sparing friendlies.',
+    description: 'Disrupts enemy aim and movement across the map.',
   }),
   asteroids: Object.freeze({
     id: 'asteroids',
@@ -86,7 +86,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
   devourer: Object.freeze({
     id: 'devourer', name: 'THE DEVOURER', short: 'WORM', kills: 8,
     targeted: false, targetRadius: 3.6 * DEVOURER_SCALE,
-    description: 'Control the Devourer for 40 seconds. Toggle between burrowing and devouring; Enemy Sense guides you toward enemies.',
+    description: 'Control a giant worm for 40 seconds with thermal vision. Toggle burrow or surface.',
   }),
   solarnuke: Object.freeze({
     id: 'solarnuke',
@@ -94,7 +94,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
     short: 'NUKE',
     kills: 15,
     targeted: false,
-    description: 'A falling sun strikes the battlefield in a massive molten eruption.',
+    description: 'A falling sun engulfs the battlefield in molten lava.',
   }),
 });
 export const DEFAULT_KILLSTREAK_SELECTION = Object.freeze(['ufo', 'lightning', 'asteroids']);
