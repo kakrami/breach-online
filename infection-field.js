@@ -102,7 +102,7 @@ export class InfectionField {
     if (!this.base) return;
     const compiled = compileInfectionWorld(this.base.geometry, this.state);
     this.compiled = compiled;
-    this.room.world = { ...this.base, ...compiled };
+    this.room.world = { ...this.base, ...compiled, changedCover:true, navigationChangedColliders:[...(this.base.navigationChangedColliders||[]), ...compiled.geometry.WORLD_PLAYER_COLLIDERS.filter(p=>p.infectionId)] };
     this.d.routeCache.clear();
   }
   build(e, now) {

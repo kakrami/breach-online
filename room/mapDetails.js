@@ -10,8 +10,8 @@ export function restoreCover(room,meta,reset=false) {
   room.coverBase=base;
   const state=meta.detailSession===meta.match.sessionId?meta.detailState||{}:{};
   const geometry=geometryWithBrokenCover(base.geometry,state);
-  const next=geometry===base.geometry?base:{...base,geometry,worldCollision:createAuthoredWorldCollision(geometry),serverCollision:createAuthoredServerCollision(geometry),changedCover:true};
-  if(field?.base && !reset){field.base=next;field.rebuild();room.world.changedCover=next.changedCover;}
+  const next=geometry===base.geometry?base:{...base,geometry,worldCollision:createAuthoredWorldCollision(geometry),serverCollision:createAuthoredServerCollision(geometry),changedCover:true, navigationChangedColliders:base.geometry.WORLD_PLAYER_COLLIDERS.filter(p=>p.breakableId&&state[p.breakableId]===0||p.edibleId&&state[p.edibleId]===0)};
+  if(field?.base && !reset){field.base=next;field.rebuild();}
   else room.world=next;
 }
 function stateFor(room){

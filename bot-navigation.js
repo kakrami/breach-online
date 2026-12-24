@@ -37,7 +37,7 @@ export function usesLayeredNavigation(world) {
   const g=world.geometry;
   return g.AUTHORED_HEIGHTFIELD?.size > 129 || !!g.BUILDING_PLAYER_RAMPS?.length || !!g.ELEVATION_OBJECTS?.length;
 }
-export function createNavigationGrid(world, encoded = world.changedCover ? null : navigationData[world.id]) {
+export function createNavigationGrid(world, encoded = world.changedCover && !world.navigationChangedColliders ? null : navigationData[world.id]) {
   const g = world.geometry,
     c = world.worldCollision,
     detailed = g.AUTHORED_HEIGHTFIELD?.size > 129 || world.id === 'foundry' || world.id === 'custom-map' && usesLayeredNavigation(world),
@@ -57,6 +57,21 @@ export function createNavigationGrid(world, encoded = world.changedCover ? null 
   // Uploaded maps compute the same cells on demand from their own geometry.
   const data = !layered && encoded ? atob(encoded) : null;
   const baked = layered ? decodeDetailedGrid(encoded) : null;
+  // Only cells around altered collision geometry need to be recalculated.
+  // Unaffected nodes/edges still use the exact compiled map graph.
+  const dirtyNodes = new Set(), dirtyEdges = new Set();
+  if ((data || baked) && world.navigationChangedColliders?.length) {
+    const maxMove = Math.max(...moves.map(([x,z]) => Math.max(Math.abs(x),Math.abs(z))));
+    for(const shape of world.navigationChangedColliders) {
+      const half = shape.type === 'round' ? shape.r : shape.type === 'pyramid' ? shape.base/2 : Math.hypot(shape.w||0,shape.d||0)/2;
+      const pad = half + radius + 0.75;
+      const x0=Math.max(-extent,Math.floor((shape.x-pad)/step)), x1=Math.min(extent,Math.ceil((shape.x+pad)/step));
+      const z0=Math.max(-extent,Math.floor((shape.z-pad)/step)), z1=Math.min(extent,Math.ceil((shape.z+pad)/step));
+      for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)dirtyNodes.add((x+extent)*width+z+extent);
+      for(let x=Math.max(-extent,x0-maxMove);x<=Math.min(extent,x1+maxMove);x++)
+        for(let z=Math.max(-extent,z0-maxMove);z<=Math.min(extent,z1+maxMove);z++)dirtyEdges.add((x+extent)*width+z+extent);
+    }
+  }
   if (baked && (baked.offsets.length!==cells+1 || baked.edgeOffsets.length!==baked.heights.length+1))
     throw Error('Invalid detailed navigation grid for '+world.id);
   function nodeByIndex(i) {
@@ -73,10 +88,11 @@ export function createNavigationGrid(world, encoded = world.changedCover ? null 
     const k=(ix+extent)*width+iz+extent;
     if (layerNodes[k]) return layerNodes[k];
     const x=ix*step,z=iz*step;
-    const heights=baked ? Array.from(baked.heights.subarray(baked.offsets[k],baked.offsets[k+1])) :
+    const useBaked=baked&&!dirtyNodes.has(k);
+    const heights=useBaked ? Array.from(baked.heights.subarray(baked.offsets[k],baked.offsets[k+1])) :
       g.worldSurfaceHeights(x,z,radius).filter(y=>!c.worldBlockedAt(x,z,y,height,radius));
     const out=heights.map((y,index)=>({x,y,z,ix,iz,cell:k,key:k*4096+index,
-      bakedIndex:baked ? baked.offsets[k]+index : -1,search:0,closed:0,cost:Infinity,via:null}));
+      bakedIndex:useBaked ? baked.offsets[k]+index : -1,search:0,closed:0,cost:Infinity,via:null}));
     return layerNodes[k]=out;
   }
   function node(ix, iz) {
@@ -86,13 +102,14 @@ export function createNavigationGrid(world, encoded = world.changedCover ? null 
     if (nodes[k] !== undefined) return nodes[k];
     // 0 = blocked, 1 = terrain, 2 = support above terrain. Calculate the
     // exact height from the same world without quantizing any coordinates.
-    const support = data ? (data.charCodeAt(cells * bytesPerCell + (k >> 2)) >> (2 * (k & 3))) & 3 : 2;
+    const useData=data&&!dirtyNodes.has(k);
+    const support = useData ? (data.charCodeAt(cells * bytesPerCell + (k >> 2)) >> (2 * (k & 3))) & 3 : 2;
     if (!support) return null;
     const x = ix * step,
       z = iz * step,
       ground = g.terrainHeight(x, z),
       y = support === 1 ? ground : g.worldSupportHeight(x, z, ground + 0.5, false, radius);
-    const valid = data !== null || (y - ground < 0.65 && !c.worldBlockedAt(x, z, y, height, radius));
+    const valid = !!useData || (y - ground < 0.65 && !c.worldBlockedAt(x, z, y, height, radius));
     return (nodes[k] = valid
       ? { x, y, z, ix, iz, key: k, search: 0, closed: 0, cost: Infinity, via: null }
       : null);
@@ -131,17 +148,18 @@ export function createNavigationGrid(world, encoded = world.changedCover ? null 
     const cached = layered ? edges.get(n.key) : edges[n.key];
     if (cached) return cached;
     const out = [];
-    if(baked){
+    const useBaked=baked&&!dirtyEdges.has(n.cell), useData=data&&!dirtyEdges.has(n.key);
+    if(useBaked){
       for(let i=baked.edgeOffsets[n.bakedIndex];i<baked.edgeOffsets[n.bakedIndex+1];i++)
         out.push(nodeByIndex(baked.neighbors[i]));
       edges.set(n.key,out);
       return out;
     }
     for (let i = 0; i < moves.length; i++) {
-      const mask = data ? data.charCodeAt(n.key * bytesPerCell + (i >> 3)) : 255;
+      const mask = useData ? data.charCodeAt(n.key * bytesPerCell + (i >> 3)) : 255;
       if (!(mask & (1 << (i & 7)))) continue;
       for (const b of nodesAt(n.ix + moves[i][0], n.iz + moves[i][1])) {
-        if (data || clear(n,b)) out.push(b);
+        if (useData || clear(n,b)) out.push(b);
       }
     }
     if (layered) edges.set(n.key,out); else edges[n.key]=out;
