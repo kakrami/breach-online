@@ -13,7 +13,7 @@ import {
   gameModeSpec,
 } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
-import { normalizeMatchRules, defaultMatchState } from '../match-model.js';
+import { normalizeMatchRules, defaultMatchState, publicMatchState } from '../match-model.js';
 import { matchAllowsLobbyEdits } from '../gameplay-phase.js';
 import { safeBotDifficulty } from '../bot-ai.js';
 import { sanitizeUploadedMapDefinition } from '../uploaded-map.js';
@@ -100,6 +100,52 @@ export class LobbyCommandsService {
     } else this.room.replication.broadcast(message);
     return;
   }
+  lobbySetupSnapshot(meta, extra = {}) {
+    return {t:'lobbySetup', revision:Number(meta.lobbySetupRevision)||0,
+      match:publicMatchState(meta.match), mapId:meta.mapId,
+      customMapDefinition:this.room.persistence.roomCustomMapPayload(meta),
+      botConfig:{blueBots:meta.blueBots||0,redBots:meta.redBots||0,difficulty:safeBotDifficulty(meta.botDifficulty)},
+      settings:meta.settings, custom:this.room.isCustomMatch(meta), ...extra};
+  }
+  async onLobbySetup({socket,payload,me,meta,now}) {
+    if (!isRoomAdmin(meta,me.clientId) || !matchAllowsLobbyEdits(meta.match)) {
+      sendJson(socket,this.lobbySetupSnapshot(meta,{accepted:false,by:me.clientId,rev:payload.rev}));return;
+    }
+    const patch=payload.patch||{}, old=meta.match,
+      mode=normalizeGameMode(patch.mode??old.mode), spec=gameModeSpec(mode),
+      rules=normalizeMatchRules({mode,scoreLimit:patch.scoreLimit??(mode===old.mode?old.scoreLimit:spec.scoreLimit),
+        timeLimitMs:patch.timeLimitMs??(mode===old.mode?old.timeLimitMs:spec.timeLimitMs),
+        minimapRevealAll:patch.minimapRevealAll??old.minimapRevealAll,
+        minimapDirectional:patch.minimapDirectional??old.minimapDirectional});
+    const mapId=mode==='moon'?'moon':normalizeMapId(patch.mapId??(meta.mapId==='moon'?'highlands':meta.mapId));
+    let blue=clamp(Math.floor(finiteNumber(patch.blueBots,meta.blueBots||0)),0,MAX_BOTS_PER_TEAM),
+      red=clamp(Math.floor(finiteNumber(patch.redBots,meta.redBots||0)),0,MAX_BOTS_PER_TEAM);
+    if(spec.cooperative)blue=red=0;
+    if(blue+red>MAX_MATCH_BOTS){sendJson(socket,this.lobbySetupSnapshot(meta,{accepted:false,by:me.clientId,rev:payload.rev}));return;}
+    try {
+      if(mapId==='custom-map' && patch.customMapDefinition){
+        const definition=sanitizeUploadedMapDefinition(patch.customMapDefinition);
+        const nextWorld=worldBundle(mapId,definition);
+        await this.room.persistence.storeCustomMap(definition,meta);
+        this.room.world=nextWorld;
+      }else if(mapId!==meta.mapId){
+        if(mapId==='custom-map'&&!this.room.customMapDefinition)throw Error('No custom map');
+        this.room.world=worldBundle(mapId,this.room.customMapDefinition);
+      }
+    } catch {
+      sendJson(socket,this.lobbySetupSnapshot(meta,{accepted:false,by:me.clientId,rev:payload.rev}));return;
+    }
+    meta.mapId=mapId;
+    meta.match={...old,...rules,updatedAt:now};
+    meta.settings=normalizeWorldSettings({...meta.settings,mod:mode==='moon'?'moon':'normal'});
+    meta.blueBots=blue;meta.redBots=red;meta.botDifficulty=safeBotDifficulty(patch.difficulty??meta.botDifficulty);
+    meta.lobbySetupRevision=(Number(meta.lobbySetupRevision)||0)+1;
+    const snapshot=this.lobbySetupSnapshot(meta,{accepted:true,by:me.clientId,rev:payload.rev});
+    if (!('customMapDefinition' in patch) && !('mapId' in patch)) delete snapshot.customMapDefinition;
+    await this.room.putMeta(meta);
+    this.room.replication.broadcast(snapshot);
+    await this.room.presence.updateDirectory(this.room.liveSockets().length,meta);
+  }
   async onStartMatch({ socket, payload, me, meta, now, settings }) {
     if (!isRoomAdmin(meta, me.clientId)) {
       sendJson(socket, {
@@ -117,7 +163,13 @@ export class LobbyCommandsService {
       });
       return;
     }
-    const setup = payload.setup && typeof payload.setup === 'object' ? payload.setup : null;
+    let setup = payload.setup && typeof payload.setup === 'object' ? payload.setup : null;
+    if (setup && payload.useRoomSetup) setup={...setup,mode:meta.match.mode,mapId:meta.mapId,
+      customMapDefinition:this.room.persistence.roomCustomMapPayload(meta),
+      rules:{scoreLimit:meta.match.scoreLimit,timeLimitMs:meta.match.timeLimitMs},
+      bots:{blueBots:meta.blueBots||0,redBots:meta.redBots||0,difficulty:meta.botDifficulty},
+      minimap:{revealAll:meta.match.minimapRevealAll,directional:meta.match.minimapDirectional},
+      settings:meta.settings};
     if (!setup || !setup.rules || !setup.bots || !setup.minimap || !setup.settings) {
       sendJson(socket, {
         t: 'notice',
@@ -500,6 +552,7 @@ export class LobbyCommandsService {
           unlimited: false,
         });
       }
+      if(matchAllowsLobbyEdits(meta.match))sendJson(targetSocket,this.lobbySetupSnapshot(meta));
       this.room.replication.broadcast({
         t: 'adminRole',
         id: targetId,

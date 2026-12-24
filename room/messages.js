@@ -25,7 +25,7 @@ export class MessagesService {
     }
     const payload = parseJson(message);
     if (!payload) return;
-    if (messageBytes > MAX_MESSAGE_BYTES && String(payload.t || '') !== 'startMatch') {
+    if (messageBytes > MAX_MESSAGE_BYTES && !['startMatch','lobbySetup'].includes(String(payload.t || ''))) {
       socket.close(1009, 'Message too large');
       return;
     }
@@ -355,6 +355,7 @@ export class MessagesService {
         meta,
       });
     }
+    if (payload.t === 'lobbySetup') return this.room.lobbyCommands.onLobbySetup({socket,payload,me,meta,now});
     if (payload.t === 'startMatch') {
       return this.room.lobbyCommands.onStartMatch({
         socket,

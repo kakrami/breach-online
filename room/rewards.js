@@ -236,8 +236,8 @@ export class RewardsService {
     } else if (id === 'ufo')
       this.room.killstreakEffects.push({
         ...base,
-        endsAt: now + 7600,
-        nextAt: now + 650,
+        endsAt: now + 10500,
+        nextAt: now + 3400,
         maxVictims: 3,
         victims: [],
         abductions: [],
@@ -264,7 +264,7 @@ export class RewardsService {
           radius = i === 0 ? 0 : spread,
           ix = clamp(x + Math.cos(angle) * radius, -mapLimit, mapLimit),
           iz = clamp(z + Math.sin(angle) * radius, -mapLimit, mapLimit),
-          warnAt = now + 120 + i * 225;
+          warnAt = now + 200 + i * 225;
         // At a map corner several projected impacts can collapse to the same
         // point. Do not warn or apply the identical blast more than once.
         if (impacts.some((impact) => Math.hypot(ix - impact.x, iz - impact.z) < 0.01)) continue;
@@ -273,7 +273,7 @@ export class RewardsService {
           x: ix,
           z: iz,
           warnAt,
-          impactAt: warnAt + 620,
+          impactAt: warnAt + 3200,
           warned: false,
           done: false,
         });
@@ -422,7 +422,7 @@ export class RewardsService {
   devourerCommand(socket, actor, payload, now) {
     const effect=this.room.killstreakEffects.find(e=>e.kind==='devourer'&&e.id===payload.id&&e.ownerId===actor.clientId);
     if(!effect||socket!==effect.ownerSocket||actor.hp<=0||actor.replaced||now>=effect.endsAt||effect.session!==this.room.metaCache?.match?.sessionId)return false;
-    if(payload.action==='exit'){effect.endsAt=now;return true;}
+    if(payload.action==='exit')return false;
     if(payload.action==='attack'){
       if(effect.attack)effect.attack=null;
       else {

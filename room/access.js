@@ -67,6 +67,7 @@ export class AccessService {
                     'name',
                     'god',
                     'startMatch',
+                    'lobbySetup',
                     'returnLobby',
                     'adminPlayer',
                     'adminSettings',
