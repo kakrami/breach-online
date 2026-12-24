@@ -465,7 +465,7 @@ export class RewardsService {
     effect.moving=Math.hypot(effect.x-ox,effect.z-oz)>.001;
     effect.travelHeading=effect.heading;
     const attack=effect.attack;
-    if(attack&&now>=attack.impactAt)devourScenery(this.room,effect.x,effect.z,5.5);
+    if(attack&&now>=attack.impactAt)devourScenery(this.room,effect.x,effect.z,5.5,now,effect);
     if(attack&&now>=attack.nextBite){
       const dx=-Math.sin(effect.heading),dz=-Math.cos(effect.heading),mx=effect.x+dx*1.5,mz=effect.z+dz*1.5;
       const candidates=this.killstreakEnemies(effect.ownerId,effect.ownerTeam,now).map(entry=>({entry,d:Math.hypot(entry.actor.x-mx,entry.actor.z-mz)})).sort((a,b)=>a.d-b.d);

@@ -430,3 +430,6 @@ export const OBJECT_LIBRARY = Object.freeze([
 const DEVOURABLE_PROPS=new Set(['sedan','pickup','deliveryVan','burntCar','burntBus','crate','woodenCrate','supplyCase','breakableCrate','breakableFence','barrier','sandbag','dumpster','fuelTank','tank','pipe','barricade']);
 export const devourableProp=o=>DEVOURABLE_PROPS.has(o?.kind)&&!o.exactBase;
 export const devourablePropId=o=>'eat-prop-'+o.id;
+
+export const freshVehicle=o=>['sedan','pickup','deliveryVan'].includes(o?.kind)&&devourableProp(o);
+export const vehicleDamageId=o=>'vehicle-'+devourablePropId(o);

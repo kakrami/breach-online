@@ -23,7 +23,7 @@ function stateFor(room){
   }
   return meta.detailState ||= {};
 }
-function commit(room,state,hits){
+function commit(room,state,hits,at=Date.now(),source=null){
   let coverChanged=false;
   for(const h of hits){
     if(state[h.id]===h.hp)continue;
@@ -31,19 +31,25 @@ function commit(room,state,hits){
     if(isSolidDetailId(h.id)&&h.hp===0)coverChanged=true;
     room.replication.broadcast({t:'mapDetail',session:room.metaCache.detailSession,id:h.id,hp:h.hp,kind:h.kind,x:h.x,y:h.y,z:h.z});
     room.matchDirty=true;
+    if(h.kind==='vehicle'&&h.hp===0){
+      const blast={id:h.id,kind:'vehicle',x:h.x,y:h.y,z:h.z,radius:5,at,edibleId:h.edibleId||h.id.slice('vehicle-'.length)};
+      room.replication.broadcast({t:'explosion',...blast});
+      if(source?.ownerId)room.effects?.vehicleBurst?.(blast,source,at);
+    }
   }
   if(coverChanged)restoreCover(room,room.metaCache);
 }
-export function damageDetailsAlong(room,bullet,a,b,until){
+export function damageDetailsAlong(room,bullet,a,b,until,at){
   const state=stateFor(room);if(!state)return;
   bullet.detailHits ||= new Set();
   const hits=hitDetails((room.coverBase?.geometry || room.infectionDirector?.field?.base?.geometry || room.world.geometry),state,a,b,until,bullet.projectileRadius,bullet.detailHits);
-  commit(room,state,bullet.weapon==='soccerBall'&&bullet.attachments?.foot==='cristianoFoot'?hits.map(h=>({...h,hp:0})):hits);
+  commit(room,state,bullet.weapon==='soccerBall'&&bullet.attachments?.foot==='cristianoFoot'?hits.map(h=>({...h,hp:0})):hits,at,bullet);
 }
-export function breakDetailsNear(room,origin,radius){
+export function breakDetailsNear(room,origin,radius,at){
   const state=stateFor(room);if(!state)return;
   const hits=[];
-  for(const p of mapDetails(room.coverBase?.geometry || room.infectionDirector?.field?.base?.geometry || room.world.geometry).props){
+  const details=mapDetails(room.coverBase?.geometry || room.infectionDirector?.field?.base?.geometry || room.world.geometry);
+  for(const p of details.props){
     if(state[p.id]===0||state[p.parentEdibleId]===0||Math.hypot(p.x-origin.x,p.y-origin.y,p.z-origin.z)>Math.min(5,radius))continue;
     const wall=room.world.serverCollision.segmentFirstWorldHitT(origin.x,origin.y,origin.z,p.x,p.y,p.z,0);
     if(wall!=null&&wall<.98){
@@ -53,7 +59,13 @@ export function breakDetailsNear(room,origin,radius){
     }
     hits.push({...p,hp:0});
   }
-  commit(room,state,hits);
+  for(const p of details.vehicles){
+    if(state[p.id]===0||state[p.edibleId]===0||Math.hypot(p.x-origin.x,p.y-origin.y,p.z-origin.z)>Math.min(5,radius))continue;
+    const a=[origin.x,origin.y,origin.z],b=[p.x,p.y,p.z];
+    const wall=room.world.serverCollision.segmentFirstWorldHitT(...a,...b,0);
+    if(hitDetails(room.coverBase?.geometry||room.infectionDirector?.field?.base?.geometry||room.world.geometry,state,a,b,wall??1,0).some(h=>h.id===p.id)||Math.hypot(p.x-origin.x,p.y-origin.y,p.z-origin.z)<.4)hits.push({...p,hp:0});
+  }
+  commit(room,state,hits,at,origin);
 }
 
 export function touchDetails(room,actor,previous,next){
@@ -66,13 +78,14 @@ export function touchDetails(room,actor,previous,next){
 }
 
 // Match-local scenery consumption uses the same synchronized damage state as fragile cover.
-export function devourScenery(room,x,z,radius){
+export function devourScenery(room,x,z,radius,at,source){
  const state=stateFor(room);if(!state)return;
  const g=room.coverBase?.geometry||room.infectionDirector?.field?.base?.geometry||room.world.geometry;
- const hits=[];
+ const hits=[],vehicleByEdible=new Map(mapDetails(g).vehicles.map(v=>[v.edibleId,v]));
  for(const p of devourableDetails(g)){
   if(state[p.id]===0||Math.hypot(x-p.x,z-p.z)>radius+Math.min(2,p.r*.45))continue;
+  const v=vehicleByEdible.get(p.id);if(v&&state[v.id]!==0)hits.push({...v,hp:0});
   hits.push({...p,hp:0});if(p.coverId)hits.push({...p,id:p.coverId,kind:'cover',hp:0});
  }
- if(hits.length)commit(room,state,hits);
+ if(hits.length)commit(room,state,hits,at,source);
 }

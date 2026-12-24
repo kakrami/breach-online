@@ -275,7 +275,7 @@ export class ProjectilesService {
           // A projectile only breaks details reached before the first solid/actor hit.
           damageDetailsAlong(this.room,bullet,
             [previousX,previousY,previousZ],[segmentEndX,segmentEndY,segmentEndZ],
-            targetFirst ? nearest.hit.t : (worldT ?? 1));
+            targetFirst ? nearest.hit.t : (worldT ?? 1),now);
           if (!targetFirst) {
             if (worldT != null) {
               bullet.x = previousX + (segmentEndX - previousX) * worldT;

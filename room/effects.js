@@ -465,7 +465,7 @@ export class EffectsService {
       radius = frag ? FRAG_RADIUS : STICKY_RADIUS,
       maxDamage = frag ? FRAG_MAX_DAMAGE : STICKY_MAX_DAMAGE,
       weapon = frag ? 'frag' : 'sticky';
-    breakDetailsNear(this.room,g,radius);
+    breakDetailsNear(this.room,g,radius,now);
     for (const socket of this.room.ctx.getWebSockets()) {
       const p = socket.deserializeAttachment() || {};
       if (!p.clientId || p.replaced || p.hp <= 0) continue;
@@ -573,11 +573,30 @@ export class EffectsService {
       at: now,
     });
   }
+  // Environmental game effect, with the same team rules and cover checks as the rest of the game.
+  vehicleBurst(blast,source,now){
+    const settings=this.room.metaCache?.settings;
+    if(!settings)return;
+    const c=this.room.world.serverCollision;
+    const apply=(a,socket)=>{
+      if(!a||a.hp<=0||a.replaced||combatantsAreFriendly(matchMode(this.room.metaCache?.match),source.ownerId,source.ownerTeam,a.clientId||a.id,a.team))return;
+      const d=Math.hypot(a.x-blast.x,a.y+1-blast.y,a.z-blast.z);
+      if(d>blast.radius)return;
+      const target={x:a.x,y:a.y+1,z:a.z};
+      if(c.vehicleEffectVisible?!c.vehicleEffectVisible(blast,target,blast.edibleId):!c.blastHasLineOfSight(blast.x,blast.y,blast.z,target.x,target.y,target.z))return;
+      const damage=Math.round(90*(1-d/blast.radius));
+      const meta={distance:d,blast:true,source:blast,sourceTeam:source.ownerTeam};
+      if(socket)this.room.damage.damageHuman(socket,a,source.ownerId,damage,'vehicle',{x:0,y:0,z:0},now,blast.id,settings,meta);
+      else this.room.damage.damageBot(a,source.ownerId,damage,'vehicle',{x:0,y:0,z:0},now,blast.id,settings,meta);
+    };
+    for(const socket of this.room.ctx.getWebSockets()){const a=socket.deserializeAttachment();if(a?.clientId)apply(a,socket);}
+    for(const a of this.room.bots)apply(a,null);
+  }
   explodeProjectile(bullet, now, settings) {
     const radius = Math.max(0.1, finiteNumber(bullet.explosionRadius, 0)),
       maxDamage = Math.max(1, finiteNumber(bullet.explosionDamage, 0));
     if (radius <= 0.1) return;
-    breakDetailsNear(this.room,bullet,radius);
+    breakDetailsNear(this.room,bullet,radius,now);
     const apply = (target, socket = null, isBot = false) => {
       if (!target || target.hp <= 0) return;
       const targetId = target.clientId || target.id,

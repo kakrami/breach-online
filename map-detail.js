@@ -1,4 +1,4 @@
-import {devourableProp,devourablePropId} from './object-catalog.js';
+import {devourableProp,devourablePropId,freshVehicle,vehicleDamageId} from './object-catalog.js';
 // World-space authored details derived from the same rectangular surfaces as the map.
 // Fragile props plus selected builder-authored timber cover.
 const cache = new WeakMap(), binsCache=new WeakMap();
@@ -96,7 +96,8 @@ export function mapDetails(world) {
     const loc=point(p,p.w*.22,-p.d*.22);
     fixtures.push({...loc,y:p.maxY+.19,w:.86,d:.68,h:.38,yaw:-angle(p)});
   }
-  const result={props:[...props.filter(p=>p.kind==='cover'),...props.filter(p=>p.kind!=='cover').slice(0,192)],signs:signs.slice(0,140),fixtures:fixtures.slice(0,48),utilities:utilities.slice(0,48)};cache.set(world,result);return result;
+  const vehicles=(world.STATIC_BOXES||[]).filter(freshVehicle).map(o=>({id:vehicleDamageId(o),edibleId:devourablePropId(o),kind:'vehicle',x:o.x,z:o.z,y:world.terrainHeight(o.x,o.z)+o.yOffset+o.h*.5,hp:4}));
+  const result={vehicles,props:[...props.filter(p=>p.kind==='cover'),...props.filter(p=>p.kind!=='cover').slice(0,192)],signs:signs.slice(0,140),fixtures:fixtures.slice(0,48),utilities:utilities.slice(0,48)};cache.set(world,result);return result;
 }
 // Preserve canonical terrain/supports and remove only the explicitly tagged solid timber pieces.
 // The input geometry remains immutable and shared between rooms.
@@ -144,7 +145,9 @@ export function hitDetails(world,state,a,b,until=1,r=0,seen=new Set()) {
   const cell=x=>Math.floor(x/8);
   if(!bins){
     bins=new Map();
-    for(const p of mapDetails(world).props){
+    const details=mapDetails(world), vehicles=new Map(details.vehicles.map(p=>[p.edibleId,p]));
+    const vehicleParts=(world.STATIC_PROJECTILE_COLLIDERS||[]).filter(p=>vehicles.has(p.edibleId)&&p.type==='box').map(p=>({...vehicles.get(p.edibleId),x:p.x,z:p.z,y:(p.minY+p.maxY)/2,w:p.w,h:p.maxY-p.minY,d:p.d,yaw:-angle(p),parentEdibleId:p.edibleId}));
+    for(const p of [...details.props,...vehicleParts]){
       const r=Math.hypot(p.w,p.d)*.5;
       for(let x=cell(p.x-r);x<=cell(p.x+r);x++)for(let z=cell(p.z-r);z<=cell(p.z+r);z++){
         const key=x+','+z;if(!bins.has(key))bins.set(key,[]);bins.get(key).push(p);
@@ -162,7 +165,7 @@ export function hitDetails(world,state,a,b,until=1,r=0,seen=new Set()) {
        p.z<Math.min(a[2],b[2])-margin||p.z>Math.max(a[2],b[2])+margin||
        p.y<Math.min(a[1],b[1])-p.h/2-r||p.y>Math.max(a[1],b[1])+p.h/2+r)continue;
     const t=detailIntersect(p,a,b,r);
-    if(t!=null&&t<=until+1e-6){seen.add(p.id);hits.push({id:p.id,hp:Math.max(0,(state[p.id]??p.hp)-1),t,kind:p.kind,x:p.x,y:p.y,z:p.z});}
+    if(t!=null&&t<=until+1e-6){seen.add(p.id);const center=p.kind==='vehicle'?mapDetails(world).vehicles.find(v=>v.id===p.id):p;hits.push({id:p.id,hp:Math.max(0,(state[p.id]??p.hp)-1),t,kind:p.kind,x:center.x,y:center.y,z:center.z});}
   }
   return hits;
 }

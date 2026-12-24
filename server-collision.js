@@ -7,6 +7,7 @@ export const {
   segmentFirstArcadeCoverHit,
   segmentFirstWorldOcclusionT,
   blastHasLineOfSight,
+  vehicleEffectVisible,
   segmentHitsObstacle,
   actorHasLineOfSight,
 } = createAuthoredServerCollision(world);
