@@ -161,7 +161,7 @@ export class GameRoom {
     return this.ctx.getWebSockets().filter((socket) => {
       if (socket === exceptSocket) return false;
       const attachment = socket.deserializeAttachment() || {};
-      return !!attachment.clientId && !attachment.replaced;
+      return !!attachment.clientId && !attachment.replaced && (socket.readyState==null || socket.readyState===1);
     });
   }
   isCustomMatch(meta) {
@@ -264,7 +264,7 @@ export class GameRoom {
       );
     if (hasReplacement()) return;
     // An error callback can run while the old socket still appears in the room.
-    if (source === 'error') {
+    if (source === 'error' || source === 'close') {
       try {
         socket.serializeAttachment({
           ...attachment,

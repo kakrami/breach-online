@@ -400,6 +400,27 @@ export class LobbyCommandsService {
       const p = s.deserializeAttachment() || {};
       return p.clientId === targetId && !p.replaced;
     });
+    const action = String(payload.action || '');
+    if(action==='kick'){
+      if(me.clientId!==meta.ownerClientId||!targetId||targetId===me.clientId){
+        sendJson(socket,{t:'notice',tone:'error',text:'HOST REQUIRED'});return;
+      }
+      // Remove from the authoritative roster immediately. Mark replaced before
+      // close so the ordinary reconnect departure cannot restore the kicked actor.
+      if(targetSocket){
+        const actor=targetSocket.deserializeAttachment()||{};
+        targetSocket.serializeAttachment({...actor,replaced:true});
+        sendJson(targetSocket,{t:'notice',tone:'error',text:'REMOVED BY HOST'});
+        try{targetSocket.close(4003,'Removed by host');}catch{}
+      }
+      this.room.persistence.pendingScores.delete(targetId);
+      await this.room.ctx.storage.delete('reconnect:'+targetId);
+      meta.adminClientIds=(meta.adminClientIds||[]).filter(id=>id!==targetId);
+      this.room.replication.broadcast({t:'leave',id:targetId});
+      await this.room.putMeta(meta);
+      await this.room.presence.updateDirectory(this.room.liveSockets().length,meta);
+      return;
+    }
     if (!targetSocket) {
       sendJson(socket, {
         t: 'notice',
@@ -409,7 +430,6 @@ export class LobbyCommandsService {
       return;
     }
     let target = targetSocket.deserializeAttachment() || {};
-    const action = String(payload.action || '');
     if (action === 'god') {
       if (target.godMode || payload.enabled) meta.match.cheatsUsed = true;
       target.godMode = !!payload.enabled;

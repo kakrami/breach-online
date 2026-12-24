@@ -1,7 +1,7 @@
 import { touchDetails } from './mapDetails.js';
 import { PLAYER_HEIGHT, PLAYER_RADIUS } from '../world-geometry.js';
 import { CROUCH_HEIGHT } from '../game-config.js';
-import { matchAllowsMovement } from '../gameplay-phase.js';
+import { matchAllowsMovement, matchAllowsLobbyEdits } from '../gameplay-phase.js';
 import {
   createTraversalPlan,
   ladderById,
@@ -13,7 +13,7 @@ import {
 import { finiteNumber, clamp, sanitizeCombatTimestamp, round3 } from '../core/math.js';
 import { sendJson } from '../core/http.js';
 import { MOVE_BUDGET_INITIAL_SEC, LADDER_BUDGET_INITIAL_SEC } from '../core/limits.js';
-import { publicLadderState } from '../core/snapshots.js';
+import { publicLadderState, publicPlayer } from '../core/snapshots.js';
 export class MovementCommandsService {
   constructor(room) {
     this.room = room;
@@ -581,6 +581,7 @@ export class MovementCommandsService {
       movementSync: true,
       clientAt: finiteNumber(payload.clientAt, 0),
       net: diag,
+      ...(matchAllowsLobbyEdits(meta.match)?{lobbyPlayers:this.room.liveSockets().map(s=>publicPlayer(s.deserializeAttachment()))}:{}),
     });
     if (diag) {
       me = {
