@@ -1,4 +1,4 @@
-import { KILLSTREAK_SPECS, normalizeKillstreak, RECON_DURATION_MS, SUPPLY_FLIGHT_MS, SUPPLY_CLAIM_RADIUS, SUPPLY_HOLD_MS, DEVOURER_DURATION_MS, DEVOURER_SPEED, DEVOURER_COOLDOWN_MS, DEVOURER_RISE_MS, DEVOURER_EMERGE_MS } from '../game-config.js';
+import { KILLSTREAK_SPECS, normalizeKillstreak, RECON_DURATION_MS, SUPPLY_FLIGHT_MS, SUPPLY_CLAIM_RADIUS, SUPPLY_HOLD_MS, DEVOURER_DURATION_MS, DEVOURER_SCALE, DEVOURER_SPEED, DEVOURER_COOLDOWN_MS, DEVOURER_RISE_MS, DEVOURER_EMERGE_MS } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
 import {
   matchMode,
@@ -417,9 +417,9 @@ export class RewardsService {
     if(payload.action==='exit'){effect.endsAt=now;return true;}
     if(payload.action==='attack'){
       if(effect.attack||now<effect.nextSwallow||now+DEVOURER_RISE_MS>effect.endsAt||!Number.isFinite(payload.heading))return false;
-      if(this.room.world.worldCollision?.worldBlockedAt(effect.x,effect.z,effect.y,3,1.2)||
+      if(this.room.world.worldCollision?.worldBlockedAt(effect.x,effect.z,effect.y,5,2.0)||
         !actorIsOutdoors(this.room.world,effect)||
-        this.room.world.serverCollision?.segmentFirstWorldOcclusionT(effect.x,effect.y+.15,effect.z,effect.x,effect.y+5,effect.z)!=null){sendJson(socket,{t:'devourerNotice',reason:'cover'});return false;}
+        this.room.world.serverCollision?.segmentFirstWorldOcclusionT(effect.x,effect.y+.15,effect.z,effect.x,effect.y+8,effect.z)!=null){sendJson(socket,{t:'devourerNotice',reason:'cover'});return false;}
       effect.heading=Math.atan2(Math.sin(payload.heading),Math.cos(payload.heading));
       effect.attack={startedAt:now,impactAt:now+DEVOURER_RISE_MS,endsAt:Math.min(effect.endsAt,now+DEVOURER_EMERGE_MS),nextBite:now+DEVOURER_RISE_MS};
       effect.nextSwallow=effect.attack.endsAt+DEVOURER_COOLDOWN_MS;
@@ -444,7 +444,7 @@ export class RewardsService {
       const steps=Math.max(1,Math.ceil(speed*dt/.45));
       for(let i=0;i<steps;i++){
         const nx=clamp(effect.x+effect.moveX*speed*dt/steps,-limit,limit),nz=clamp(effect.z+effect.moveZ*speed*dt/steps,-limit,limit),ny=g.terrainHeight(nx,nz);
-        if(effect.attack&&(this.room.world.worldCollision?.worldMoveBlockedAt(nx,nz,ny,effect.x,effect.z,3,1.25,effect.y)||!actorIsOutdoors(this.room.world,{x:nx,y:ny,z:nz})||this.room.world.serverCollision?.segmentFirstWorldOcclusionT(nx,ny+.15,nz,nx,ny+5,nz)!=null))break;
+        if(effect.attack&&(this.room.world.worldCollision?.worldMoveBlockedAt(nx,nz,ny,effect.x,effect.z,5,2.0,effect.y)||!actorIsOutdoors(this.room.world,{x:nx,y:ny,z:nz})||this.room.world.serverCollision?.segmentFirstWorldOcclusionT(nx,ny+.15,nz,nx,ny+8,nz)!=null))break;
         effect.x=nx;effect.z=nz;effect.y=ny;
       }
     }
@@ -452,7 +452,7 @@ export class RewardsService {
     if(effect.moving)effect.travelHeading=Math.atan2(ox-effect.x,oz-effect.z);
     const attack=effect.attack;
     if(attack&&now>=attack.nextBite&&now<attack.endsAt){
-      const dx=-Math.sin(effect.heading),dz=-Math.cos(effect.heading),mx=effect.x+dx*1.45,mz=effect.z+dz*1.45;
+      const dx=-Math.sin(effect.heading),dz=-Math.cos(effect.heading),mx=effect.x+dx*1.45*DEVOURER_SCALE,mz=effect.z+dz*1.45*DEVOURER_SCALE;
       const candidates=this.killstreakEnemies(effect.ownerId,effect.ownerTeam,now).map(entry=>({entry,d:Math.hypot(entry.actor.x-mx,entry.actor.z-mz)})).sort((a,b)=>a.d-b.d);
       for(const {entry,d} of candidates){
         const a=entry.actor;
