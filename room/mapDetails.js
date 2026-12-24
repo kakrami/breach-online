@@ -1,4 +1,4 @@
-import { hitDetails, mapDetails, geometryWithBrokenCover, detailIntersect } from '../map-detail.js';
+import { hitDetails, mapDetails, geometryWithBrokenCover, detailIntersect, devourableDetails, isSolidDetailId } from '../map-detail.js';
 import { createAuthoredWorldCollision } from '../authored-world-collision.js';
 import { createAuthoredServerCollision } from '../authored-server-collision.js';
 import { worldBundle } from '../core/world.js';
@@ -28,7 +28,7 @@ function commit(room,state,hits){
   for(const h of hits){
     if(state[h.id]===h.hp)continue;
     state[h.id]=h.hp;
-    if(h.kind==='cover'&&h.hp===0)coverChanged=true;
+    if(isSolidDetailId(h.id)&&h.hp===0)coverChanged=true;
     room.replication.broadcast({t:'mapDetail',session:room.metaCache.detailSession,id:h.id,hp:h.hp,kind:h.kind,x:h.x,y:h.y,z:h.z});
     room.matchDirty=true;
   }
@@ -44,7 +44,7 @@ export function breakDetailsNear(room,origin,radius){
   const state=stateFor(room);if(!state)return;
   const hits=[];
   for(const p of mapDetails(room.coverBase?.geometry || room.infectionDirector?.field?.base?.geometry || room.world.geometry).props){
-    if(state[p.id]===0||Math.hypot(p.x-origin.x,p.y-origin.y,p.z-origin.z)>Math.min(5,radius))continue;
+    if(state[p.id]===0||state[p.parentEdibleId]===0||Math.hypot(p.x-origin.x,p.y-origin.y,p.z-origin.z)>Math.min(5,radius))continue;
     const wall=room.world.serverCollision.segmentFirstWorldHitT(origin.x,origin.y,origin.z,p.x,p.y,p.z,0);
     if(wall!=null&&wall<.98){
       if(p.kind!=='cover')continue;
@@ -63,4 +63,16 @@ export function touchDetails(room,actor,previous,next){
   const a=[previous.x,previous.y+height*.52,previous.z], b=[next.x,next.y+height*.52,next.z];
   const hits=hitDetails(g,state,a,b,1,.22).filter(h=>h.kind==='glass'||h.kind==='packing').map(h=>({...h,hp:0}));
   commit(room,state,hits);
+}
+
+// Match-local scenery consumption uses the same synchronized damage state as fragile cover.
+export function devourScenery(room,x,z,radius){
+ const state=stateFor(room);if(!state)return;
+ const g=room.coverBase?.geometry||room.infectionDirector?.field?.base?.geometry||room.world.geometry;
+ const hits=[];
+ for(const p of devourableDetails(g)){
+  if(state[p.id]===0||Math.hypot(x-p.x,z-p.z)>radius+Math.min(2,p.r*.45))continue;
+  hits.push({...p,hp:0});if(p.coverId)hits.push({...p,id:p.coverId,kind:'cover',hp:0});
+ }
+ if(hits.length)commit(room,state,hits);
 }

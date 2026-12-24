@@ -1,3 +1,4 @@
+import {devourScenery} from './mapDetails.js';
 import { KILLSTREAK_SPECS, normalizeKillstreak, RECON_DURATION_MS, SUPPLY_FLIGHT_MS, SUPPLY_CLAIM_RADIUS, SUPPLY_HOLD_MS, DEVOURER_DURATION_MS, DEVOURER_SCALE, DEVOURER_SPEED, DEVOURER_EMERGED_SPEED, DEVOURER_COOLDOWN_MS, DEVOURER_RISE_MS, DEVOURER_EMERGE_MS } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
 import {
@@ -440,7 +441,7 @@ export class RewardsService {
     const active=now-effect.inputAt<420,ox=effect.x,oz=effect.z;
     if(effect.attack&&now>=effect.attack.endsAt)effect.attack=null;
     if(active){
-      const speed=effect.attack&&!effect.attack.buried&&now>=effect.attack.impactAt?DEVOURER_EMERGED_SPEED:DEVOURER_SPEED;
+      const speed=effect.attack&&now>=effect.attack.impactAt?DEVOURER_EMERGED_SPEED:DEVOURER_SPEED;
       // The creature moves through the earth, so walls do not block its travel.
       // Its mouth only surfaces at locations with clearance, even mid-attack.
       effect.x=clamp(effect.x+effect.moveX*speed*dt,-limit,limit);
@@ -448,6 +449,7 @@ export class RewardsService {
       effect.y=g.terrainHeight(effect.x,effect.z);
     }
     if(effect.attack){
+      if(now>=effect.attack.impactAt&&actorIsOutdoors(this.room.world,effect))devourScenery(this.room,effect.x,effect.z,4.8);
       const sheltered=this.room.world.worldCollision?.worldBlockedAt(effect.x,effect.z,effect.y,5,2.0)||
         !actorIsOutdoors(this.room.world,effect)||
         this.room.world.serverCollision?.segmentFirstWorldOcclusionT(effect.x,effect.y+.15,effect.z,effect.x,effect.y+8,effect.z)!=null;

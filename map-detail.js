@@ -1,3 +1,4 @@
+import {devourableProp,devourablePropId} from './object-catalog.js';
 // World-space authored details derived from the same rectangular surfaces as the map.
 // Fragile props plus selected builder-authored timber cover.
 const cache = new WeakMap(), binsCache=new WeakMap();
@@ -35,22 +36,22 @@ export function mapDetails(world) {
       continue;
     }
     if(p.hideRender||p.type!=='box')continue;
-    if((theme==='flat'&&['ochreWall','plasterWall'].includes(role)&&i%19===0)
-       ||(['yard','rig','moon'].includes(theme)&&['checkpointBody','shed','barrier','habitatPanel','industrialPanel'].includes(role)&&i%2===0)){
+    if(!p.edibleId&&((theme==='flat'&&['ochreWall','plasterWall'].includes(role)&&i%19===0)
+       ||(['yard','rig','moon'].includes(theme)&&['checkpointBody','shed','barrier','habitatPanel','industrialPanel'].includes(role)&&i%2===0))){
       const h=p.maxY-p.minY, long=p.w>=p.d;
       if(h>2.1&&Math.max(p.w,p.d)>2.2){
         const loc=point(p,0+(long?Math.min(p.w*.27,.8):p.w/2+.075),long?p.d/2+.075:Math.min(p.d*.27,.8));
         utilities.push({...loc,y:p.maxY-.42,w:.44,h:.32,d:.13,yaw:-angle(p)+(long?0:Math.PI/2)});
       }
     }
-    if(/^container/.test(role) || ['shed','checkpointBody','dumpsterBody','fuelTankCenter','tank','pipe','habitatPanel','industrialPanel'].includes(role) ||
-       (['ochreWall','plasterWall','brokenWall','barrier'].includes(role)&&i%7===0))
+    if(!p.edibleId&&(/^container/.test(role) || ['shed','checkpointBody','dumpsterBody','fuelTankCenter','tank','pipe','habitatPanel','industrialPanel'].includes(role) ||
+       (['ochreWall','plasterWall','brokenWall','barrier'].includes(role)&&i%7===0)))
       sign(p,theme,i);
     if(!['crate','woodenCrate','supplyCase'].includes(role))continue;
     if(!p.supportTop||p.w<1.1||p.d<1.1||p.maxY-world.terrainHeight(p.x,p.z)>2.2)continue;
     // Small breakable packing box fastened to a corner; cannot interfere with traversal.
     const loc=point(p,p.w*.28,p.d*.26), size=Math.min(.62,p.w*.23,p.d*.23);
-    props.push({id:'pack-'+i,kind:'packing',...loc,y:p.maxY+size*.24,w:size,h:size*.48,d:size*.78,yaw:-angle(p),hp:2});
+    props.push({id:'pack-'+i,kind:'packing',parentEdibleId:p.edibleId,...loc,y:p.maxY+size*.24,w:size,h:size*.48,d:size*.78,yaw:-angle(p),hp:2});
   }
   for(const [i,o] of (world.STATIC_BOXES||[]).entries()){
     if(!['stoneShelter','loadingShelter','serviceShelter','lunarHabitat'].includes(o.kind))continue;
@@ -99,11 +100,28 @@ export function mapDetails(world) {
 }
 // Preserve canonical terrain/supports and remove only the explicitly tagged solid timber pieces.
 // The input geometry remains immutable and shared between rooms.
+export const isSolidDetailId=id=>id.startsWith('cover-')||id.startsWith('eat-');
 export function geometryWithBrokenCover(base,state={}) {
-  if(!Object.keys(state).some(id=>id.startsWith('cover-')&&state[id]===0))return base;
-  const intact=p=>!p.breakableId||state[p.breakableId]!==0;
-  return {...base,WORLD_PLAYER_COLLIDERS:base.WORLD_PLAYER_COLLIDERS.filter(intact),
-    STATIC_PROJECTILE_COLLIDERS:base.STATIC_PROJECTILE_COLLIDERS.filter(intact)};
+  if(!Object.keys(state).some(id=>isSolidDetailId(id)&&state[id]===0))return base;
+  const intact=p=>(!p.breakableId||state[p.breakableId]!==0)&&(!p.edibleId||state[p.edibleId]!==0);
+  const edible=o=>!devourableProp(o)||state[devourablePropId(o)]!==0;
+  return {...base,STATIC_BOXES:(base.STATIC_BOXES||[]).filter(edible),
+    NATURAL_OBSTACLES:(base.NATURAL_OBSTACLES||[]).filter(intact),
+    STATIC_PARTS:(base.STATIC_PARTS||[]).filter(p=>!p.edibleId||state[p.edibleId]!==0),
+    STATIC_PLAYER_COLLIDERS:(base.STATIC_PLAYER_COLLIDERS||[]).filter(intact),
+    NATURAL_PLAYER_COLLIDERS:(base.NATURAL_PLAYER_COLLIDERS||[]).filter(intact),
+    STATIC_SUPPORTS:(base.STATIC_SUPPORTS||[]).filter(intact),
+    NATURAL_SUPPORTS:(base.NATURAL_SUPPORTS||[]).filter(intact),
+    WORLD_PLAYER_COLLIDERS:base.WORLD_PLAYER_COLLIDERS.filter(intact),
+    STATIC_PROJECTILE_COLLIDERS:base.STATIC_PROJECTILE_COLLIDERS.filter(intact),
+    worldSurfaceHeights:(x,z,r)=>base.worldSurfaceHeights(x,z,r,state),
+    worldSupportHeight:(x,z,y,c,r)=>base.worldSupportHeight(x,z,y,c,r,state),
+    worldStepUpHeight:(x,z,y,h,r)=>base.worldStepUpHeight(x,z,y,h,r,state)};
+}
+export function devourableDetails(world){
+ const props=(world.STATIC_BOXES||[]).filter(devourableProp).map(o=>({id:devourablePropId(o),kind:'scenery',x:o.x,z:o.z,y:world.terrainHeight(o.x,o.z)+o.yOffset+o.h/2,r:Math.hypot(o.w,o.d)/2,coverId:['breakableCrate','breakableFence'].includes(o.kind)?'cover-'+o.id:null}));
+ const natural=(world.NATURAL_OBSTACLES||[]).map(o=>({id:o.edibleId,kind:'scenery',x:o.x,z:o.z,y:world.naturalGroundBase(o.type,o.x,o.z,o.r)+o.h*.5,r:o.r}));
+ return [...props,...natural].filter(p=>p.id);
 }
 export function detailIntersect(p,a,b,r=0) {
   const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
@@ -137,7 +155,7 @@ export function hitDetails(world,state,a,b,until=1,r=0,seen=new Set()) {
   for(let x=cell(Math.min(a[0],b[0])-r);x<=cell(Math.max(a[0],b[0])+r);x++)
   for(let z=cell(Math.min(a[2],b[2])-r);z<=cell(Math.max(a[2],b[2])+r);z++)
   for(const p of bins.get(x+','+z)||[]){
-    if(state[p.id]===0||seen.has(p.id))continue;
+    if(state[p.id]===0||state[p.parentEdibleId]===0||seen.has(p.id))continue;
     // Broad phase before local slab clip.
     const margin=Math.hypot(p.w,p.d)*.5+r;
     if(p.x<Math.min(a[0],b[0])-margin||p.x>Math.max(a[0],b[0])+margin||

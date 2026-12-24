@@ -2,7 +2,7 @@ import { createAuthoredWorldCollision } from './authored-world-collision.js';
 import { resolveLadderAttachment, ladderPathClear, legacyLadderAttachment } from './movement-model.js';
 import { supportProfile as canonicalSupportProfile, supportWeight } from './terrain-support.js';
 import { roadSegments } from './road-path.js';
-import { resolveAsset, ARCHITECTURAL_PROP_MIN, exactArchitecturalBase } from './object-catalog.js';
+import { resolveAsset, ARCHITECTURAL_PROP_MIN, exactArchitecturalBase, devourableProp, devourablePropId } from './object-catalog.js';
 const finite = (v, f = 0) => (Number.isFinite(Number(v)) ? Number(v) : f);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const clampNumber = (v, a, b, f) => clamp(finite(v, f), a, b);
@@ -247,7 +247,8 @@ function sanitizePyramids(list) {
   }));
 }
 function sanitizeNatural(list) {
-  return (Array.isArray(list) ? list : []).map((o) => ({
+  return (Array.isArray(list) ? list : []).map((o,i) => ({
+    edibleId:"eat-natural-"+i,
     type: ['tree', 'bush', 'rock'].includes(String(o?.type)) ? String(o.type) : 'rock',
     x: finite(o?.x),
     z: finite(o?.z),
@@ -869,6 +870,7 @@ export function createAuthoredWorldGeometry(def = {}) {
     } else if (kind === 'barrier') addBox('barrier', 0, 0, o.w, o.d, base, base + o.h, { supportTop: false });
     else if (kind === 'boundary') addBox('boundary', 0, 0, o.w, o.d, base, base + o.h, { supportTop: false });
     else addBox(kind === 'ceilingSlab' ? 'plasterWall' : kind, 0, 0, o.w, o.d, base, base + o.h, { supportTop: true });
+    if(devourableProp(o))for(const part of parts)part.edibleId=devourablePropId(o);
     return { parts };
   }
   const STATIC_GEOMETRY = STATIC_BOXES.map(makeStaticGeometry);
@@ -1749,8 +1751,8 @@ export function createAuthoredWorldGeometry(def = {}) {
 
   const STATIC_SUPPORTS = STATIC_PARTS.filter((p) => p.supportTop).map((p) =>
     p.type === 'round'
-      ? { type: 'round', x: p.x, z: p.z, r: p.r, y: p.maxY, role: p.role }
-      : { type: 'rect', x: p.x, z: p.z, w: p.w, d: p.d, y: p.maxY, rot: p.rot, role: p.role },
+      ? { type: 'round', x: p.x, z: p.z, r: p.r, y: p.maxY, role: p.role, edibleId:p.edibleId }
+      : { type: 'rect', x: p.x, z: p.z, w: p.w, d: p.d, y: p.maxY, rot: p.rot, role: p.role, edibleId:p.edibleId },
   );
 
   // Canonical player/projectile collision proxies. These are derived from the same
@@ -1767,7 +1769,7 @@ export function createAuthoredWorldGeometry(def = {}) {
           minY: p.minY,
           maxY: p.maxY,
           role: p.role,
-          ...(p.breakableId ? {breakableId:p.breakableId}:{}),
+          ...(p.breakableId ? {breakableId:p.breakableId}:{}), edibleId:p.edibleId,
           supportTop: !!p.supportTop,
         }
       : {
@@ -1781,14 +1783,14 @@ export function createAuthoredWorldGeometry(def = {}) {
           minY: p.minY,
           maxY: p.maxY,
           role: p.role,
-          ...(p.breakableId ? {breakableId:p.breakableId}:{}),
+          ...(p.breakableId ? {breakableId:p.breakableId}:{}), edibleId:p.edibleId,
           supportTop: !!p.supportTop,
         },
   );
   const STATIC_PROJECTILE_COLLIDERS = STATIC_PARTS.filter((p) => p.projectileSolid).map((p) =>
     p.type === 'round'
-      ? { type: 'round', x: p.x, z: p.z, r: p.r, minY: p.minY, maxY: p.maxY, role: p.role }
-      : { type: 'box', x: p.x, z: p.z, w: p.w, d: p.d, rot: p.rot, minY: p.minY, maxY: p.maxY, role: p.role, ...(p.breakableId?{breakableId:p.breakableId}:{}) },
+      ? { type: 'round', x: p.x, z: p.z, r: p.r, minY: p.minY, maxY: p.maxY, role: p.role, edibleId:p.edibleId }
+      : { type: 'box', x: p.x, z: p.z, w: p.w, d: p.d, rot: p.rot, minY: p.minY, maxY: p.maxY, role: p.role, edibleId:p.edibleId, ...(p.breakableId?{breakableId:p.breakableId}:{}) },
   );
 
   const NATURAL_PLAYER_COLLIDERS = NATURAL_OBSTACLES.map((o) => {
@@ -1801,7 +1803,7 @@ export function createAuthoredWorldGeometry(def = {}) {
         r: o.r * 0.92,
         minY,
         maxY: minY + o.h * 0.64,
-        role: 'tree',
+        role: 'tree', edibleId:o.edibleId,
         supportTop: false,
       };
     if (o.type === 'bush') {
@@ -1809,12 +1811,12 @@ export function createAuthoredWorldGeometry(def = {}) {
       // so a normal jump or vault clears a bush instead of colliding with leaves.
       const r = o.r * 0.46,
         maxY = minY + Math.min(0.74, o.h * 0.5);
-      return { type: 'round', x: o.x, z: o.z, r, minY, maxY, role: 'bush', supportTop: false };
+      return { type: 'round', x: o.x, z: o.z, r, minY, maxY, role: 'bush', edibleId:o.edibleId, supportTop: false };
     }
     const r = o.r * 0.98,
       maxY = minY + o.h,
       supportRadius = Math.max(PLAYER_RADIUS + 0.14, o.r * 0.72);
-    return { type: 'round', x: o.x, z: o.z, r, minY, maxY, role: 'rock', supportTop: true, supportRadius };
+    return { type: 'round', x: o.x, z: o.z, r, minY, maxY, role: 'rock', edibleId:o.edibleId, supportTop: true, supportRadius };
   });
 
   const NATURAL_SUPPORTS = NATURAL_PLAYER_COLLIDERS.filter((c) => c.role === 'rock').map((c) => ({
@@ -1823,7 +1825,7 @@ export function createAuthoredWorldGeometry(def = {}) {
     z: c.z,
     r: c.supportRadius,
     y: c.maxY,
-    role: 'rock',
+    role: 'rock', edibleId:c.edibleId,
   }));
   const PYRAMID_PLAYER_COLLIDERS = PYRAMIDS.map((p) => ({
     ...p,
@@ -1947,10 +1949,11 @@ export function createAuthoredWorldGeometry(def = {}) {
     return supportCells.get(cellId(Math.floor(x / cellSize), Math.floor(z / cellSize))) || empty;
   }
 
-  function worldSurfaceHeights(x, z, radius = PLAYER_RADIUS) {
+  function worldSurfaceHeights(x, z, radius = PLAYER_RADIUS, removed=null) {
     const floor = terrainHeight(x, z);
     const heights = [floor];
     for (const surface of supportsNear(x,z,radius)) {
+      if(removed?.[surface.edibleId]===0)continue;
       const y = surfaceHeightAt(surface,x,z,radius);
       if (y != null && y > floor + 0.07 && !heights.some(h=>Math.abs(h-y)<0.07)) heights.push(y);
     }
@@ -1962,7 +1965,7 @@ export function createAuthoredWorldGeometry(def = {}) {
     z,
     currentY = terrainHeight(x, z),
     allowCrouchStep = false,
-    playerRadius = PLAYER_RADIUS,
+    playerRadius = PLAYER_RADIUS, removed=null,
   ) {
     let best = terrainHeight(x, z),
       limit = currentY + MAX_STEP_HEIGHT;
@@ -1976,6 +1979,7 @@ export function createAuthoredWorldGeometry(def = {}) {
       if (y <= limit && y > best) best = y;
     }
     for (const surface of supportsNear(x, z, playerRadius)) {
+      if(removed?.[surface.edibleId]===0)continue;
       const y = surfaceHeightAt(surface, x, z, playerRadius);
       if (y == null) continue;
       const surfaceLimit =
@@ -1989,7 +1993,7 @@ export function createAuthoredWorldGeometry(def = {}) {
   // support, this uses most of the capsule radius so a walkable landing is found
   // before its vertical edge catches the body. It never raises the player by more
   // than maxStepHeight and therefore cannot auto-climb window sills, rails or walls.
-  function worldStepUpHeight(x, z, currentY, maxStepHeight = MAX_STEP_HEIGHT, playerRadius = PLAYER_RADIUS) {
+  function worldStepUpHeight(x, z, currentY, maxStepHeight = MAX_STEP_HEIGHT, playerRadius = PLAYER_RADIUS, removed=null) {
     const py = Number(currentY),
       limit = py + Math.max(0, Number(maxStepHeight) || 0),
       contact = Math.max(SUPPORT_CONTACT_RADIUS, Math.max(0, Number(playerRadius) || PLAYER_RADIUS));
@@ -2001,7 +2005,7 @@ export function createAuthoredWorldGeometry(def = {}) {
       if (surface.crouchStep && !allow) return;
       if (best == null || y > best) best = y;
     };
-    for (const surface of supportsNear(x, z, contact)) consider(surface);
+    for (const surface of supportsNear(x, z, contact)) if(removed?.[surface.edibleId]!==0)consider(surface);
     for (const p of PYRAMID_PLAYER_COLLIDERS) {
       const half = p.base / 2,
         qx = clamp(x, p.x - half, p.x + half),

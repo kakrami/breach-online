@@ -425,3 +425,8 @@ export const OBJECT_LIBRARY = Object.freeze([
       ...resolveAsset({ kind: key }, 'prop'),
     })),
 ]);
+
+// Portable scenery only. Architectural pieces, containers and terrain are never consumed.
+const DEVOURABLE_PROPS=new Set(['sedan','pickup','deliveryVan','burntCar','burntBus','crate','woodenCrate','supplyCase','breakableCrate','breakableFence','barrier','sandbag','dumpster','fuelTank','tank','pipe','barricade']);
+export const devourableProp=o=>DEVOURABLE_PROPS.has(o?.kind)&&!o.exactBase;
+export const devourablePropId=o=>'eat-prop-'+o.id;
