@@ -1,7 +1,7 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.85';
-export const BUILD_ID = '20261224T180711Z';
-export const PROTOCOL_VERSION = 133;
+export const APP_VERSION = '4.14.86';
+export const BUILD_ID = '20261224T183420Z';
+export const PROTOCOL_VERSION = 134;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
 export const MAX_BOTS_PER_TEAM = 10;
@@ -18,7 +18,6 @@ export const REPLAY_KILLCAM_POST_MS = 2400;
 export const REPLAY_FINAL_SLOW_PRE_MS = 500;
 export const REPLAY_FINAL_SLOW_POST_MS = 700;
 export const REPLAY_FINAL_SLOW_RATE = 0.35;
-export const REPLAY_RESPAWN_TIMEOUT_MS = 12000;
 export const REPLAY_SKIP_RESPAWN_MS = 180;
 
 export const KILLSTREAK_SELECTION_COUNT = 3;

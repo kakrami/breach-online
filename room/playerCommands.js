@@ -5,6 +5,7 @@ import {
   normalizeMelee,
   MELEE_SPECS,
   REPLAY_SKIP_RESPAWN_MS,
+  gameModeSpec,
   nextFireDeadline,
   KILLSTREAK_SELECTION_COUNT,
   normalizeKillstreak,
@@ -101,27 +102,19 @@ export class PlayerCommandsService {
     });
     return;
   }
-  onReplaySkip({ socket, me, meta, now }) {
-    if (
-      me.hp <= 0 &&
-      matchMode(meta.match) !== 'zombies' &&
-      matchAllowsRespawn(meta.match) &&
-      finiteNumber(me.wastedUntil, 0) > now + REPLAY_SKIP_RESPAWN_MS
-    ) {
+  onReplaySkip({ socket, payload, me, meta, now }) {
+    // Releases exactly the death associated with the completed/skipped replay.
+    // A duplicate or delayed packet cannot release a subsequent death.
+    const deathAt = Number(payload?.deathAt), session = String(payload?.session || '');
+    const accepted = me.hp <= 0 && !gameModeSpec(matchMode(meta.match)).cooperative &&
+      matchAllowsRespawn(meta.match) && session === meta.match.sessionId &&
+      deathAt > 0 && deathAt === me.replayDeathAt;
+    if (accepted) {
+      me.replayDeathAt = 0;
       me.wastedUntil = now + REPLAY_SKIP_RESPAWN_MS;
       socket.serializeAttachment(me);
-      sendJson(socket, {
-        t: 'replaySkip',
-        accepted: true,
-        respawnAt: me.wastedUntil,
-      });
-    } else
-      sendJson(socket, {
-        t: 'replaySkip',
-        accepted: false,
-        respawnAt: finiteNumber(me.wastedUntil, 0),
-      });
-    return;
+    }
+    sendJson(socket, {t:'replaySkip',accepted,deathAt,session,respawnAt:finiteNumber(me.wastedUntil,0),replayDeathAt:me.replayDeathAt||0});
   }
   async onKillstreak({ socket, payload, me, meta, now }) {
     const kind = normalizeKillstreak(payload.kind);

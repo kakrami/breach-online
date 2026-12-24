@@ -113,7 +113,7 @@ export class SimulationService {
     for (const socket of this.room.ctx.getWebSockets()) {
       const player = socket.deserializeAttachment() || {};
       if (!player.clientId || player.replaced || player.hp > 0) continue;
-      if (!player.wastedUntil || now < player.wastedUntil) continue;
+      if (player.replayDeathAt || !player.wastedUntil || now < player.wastedUntil) continue;
       const team = player.pendingTeam ? normalizeTeam(player.pendingTeam) : normalizeTeam(player.team),
         mode = matchMode(this.room.metaCache?.match);
       const actors = [

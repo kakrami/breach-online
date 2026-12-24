@@ -45,6 +45,7 @@ export function publicPlayer(attachment) {
     armor: Number(attachment.armor) || 0,
     maxHp: Number(attachment.maxHp) || 100,
     wastedUntil: attachment.wastedUntil || 0,
+    replayDeathAt: attachment.replayDeathAt || 0,
     x: attachment.x,
     y: attachment.y,
     z: attachment.z,

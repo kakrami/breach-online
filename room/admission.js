@@ -413,6 +413,7 @@ export class AdmissionService {
       pitch: clamp(finiteNumber(spawn.pitch, 0), -1.4, 1.4),
       hp: clamp(Math.floor(finiteNumber(spawn.hp, 100)), 0, 100),
       wastedUntil: finiteNumber(spawn.wastedUntil, 0),
+      replayDeathAt: spawn.hp <= 0 ? finiteNumber(spawn.replayDeathAt, 0) : 0,
       spawnProtectedUntil: Math.max(0, finiteNumber(spawn.spawnProtectedUntil, 0)),
       velocityX: 0,
       velocityZ: 0,

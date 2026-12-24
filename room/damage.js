@@ -1,7 +1,6 @@
 import { damageSource } from '../combat-feedback.js';
 import { infectionCash, infectionPublicState } from '../infection-rules.js';
 import {
-  REPLAY_RESPAWN_TIMEOUT_MS,
   KILLSTREAK_SPECS,
   normalizeKillstreakSelection,
   DEFAULT_WORLD_SETTINGS,
@@ -191,9 +190,8 @@ export class DamageService {
       target.sprintFireReadyAt = 0;
       const cooperative = gameModeSpec(matchMode(this.room.metaCache?.match)).cooperative,
         hasKiller = !!attackerId && attackerId !== target.clientId;
-      target.wastedUntil = cooperative
-        ? 0
-        : now + Math.max(settings.combat.respawnMs, hasKiller ? REPLAY_RESPAWN_TIMEOUT_MS : 0);
+      target.replayDeathAt = !cooperative && hasKiller ? now : 0;
+      target.wastedUntil = cooperative ? 0 : now + settings.combat.respawnMs;
       target.deaths = Math.max(0, Math.floor(finiteNumber(target.deaths, 0))) + 1;
       target.multiKillCount = 0;
       target.lastKillAt = 0;
@@ -231,6 +229,7 @@ export class DamageService {
       directImpact: !!hitMeta.directImpact,
       wasted,
       respawnAt: target.wastedUntil || 0,
+      replayDeathAt: target.replayDeathAt || 0,
       // Ordered after the last motion checkpoint and before any later input.
       impulse: wasted
         ? undefined

@@ -211,6 +211,7 @@ export class MessagesService {
     }
     if (payload.t === 'replaySkip') {
       return this.room.playerCommands.onReplaySkip({
+        payload,
         socket,
         me,
         meta,
