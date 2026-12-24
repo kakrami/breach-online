@@ -12,7 +12,7 @@ import {
 } from '../core/rules.js';
 import { finiteNumber, clamp } from '../core/math.js';
 import { sendJson } from '../core/http.js';
-const RESUPPLY_DURATION_MS = 28000;
+const RESUPPLY_CLAIM_DURATION_MS = 24000;
 const SUPPLY_POOL = [['recon',30],['ufo',24],['earthquake',20],['lightning',14],['asteroids',9],['devourer',3],['solarnuke',1]];
 function supplyReward(available) {
   const pool = SUPPLY_POOL.filter(([id]) => !available.includes(id));
@@ -128,7 +128,7 @@ export class RewardsService {
       ownerId: effect.ownerId, ownerTeam: effect.ownerTeam,
       x: effect.x, y: effect.y, z: effect.z, radius: effect.radius,
       startedAt: effect.startedAt, endsAt: effect.endsAt,
-      landedAt: effect.landedAt, beaconFrom:effect.beaconFrom,beaconAt:effect.beaconAt, claimedLocally: false, quiet: true,
+      landedAt: effect.landedAt, reward:now>=effect.landedAt?effect.reward:undefined, beaconFrom:effect.beaconFrom,beaconAt:effect.beaconAt, claimedLocally: false, quiet: true,
     }));
   }
   activateKillstreak(socket, player, kind, now, target = {}) {
@@ -225,7 +225,8 @@ export class RewardsService {
         landedAt: now + SUPPLY_FLIGHT_MS + 650,
         beaconFrom: {x:finiteNumber(player.x,0),y:finiteNumber(player.y,0)+1.4,z:finiteNumber(player.z,0)},
         beaconAt: now+650,
-        endsAt: now + RESUPPLY_DURATION_MS,
+        endsAt: now + SUPPLY_FLIGHT_MS + 650 + RESUPPLY_CLAIM_DURATION_MS,
+        reward:supplyReward([]),revealed:false,
         nextAt: now,
         claims: new Map(),
       };
@@ -379,6 +380,10 @@ export class RewardsService {
   applyResupply(effect, now) {
     if (effect.claimed || now >= effect.endsAt || now < effect.landedAt || now < effect.nextAt) return;
     effect.nextAt=now+100;
+    if(!effect.revealed){
+      effect.revealed=true;
+      this.room.replication.broadcast({t:'killstreakFx',kind:'resupply',phase:'landed',id:effect.id,reward:effect.reward});
+    }
     const contenders=[];
     for(const [id,claim] of effect.claims){
       const entry=this.mutableCombatant(id);
@@ -395,7 +400,7 @@ export class RewardsService {
     contenders.sort((a,b)=>a.claim.start-b.claim.start);
     if(!contenders.length)return;
     const {actor,socket}=contenders[0].entry;
-    const reward=supplyReward(normalizeKillstreakList(actor.killstreakAvailable,{unique:true}));
+    const reward=effect.reward;
     if(!reward)return;
     actor.killstreakBonus=reward;
     socket.serializeAttachment(actor);
@@ -465,7 +470,7 @@ export class RewardsService {
         break;
       }
     }
-    if(now-effect.lastBroadcast>=100){
+    if(now-effect.lastBroadcast>=80){
       effect.lastBroadcast=now;
       this.room.replication.broadcast({t:'killstreakFx',kind:'devourer',phase:'move',id:effect.id,ownerId:effect.ownerId,ownerTeam:effect.ownerTeam,x:effect.x,y:effect.y,z:effect.z,
         heading:effect.heading,travelHeading:effect.travelHeading,moving:effect.moving,attack:effect.attack,nextSwallow:effect.nextSwallow,endsAt:effect.endsAt,swallowed:effect.swallowed});

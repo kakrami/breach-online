@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.62';
-export const BUILD_ID = '20261224T030922Z';
+export const APP_VERSION = '4.14.63';
+export const BUILD_ID = '20261224T031756Z';
 export const PROTOCOL_VERSION = 129;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -23,7 +23,7 @@ export const REPLAY_SKIP_RESPAWN_MS = 180;
 
 export const KILLSTREAK_SELECTION_COUNT = 3;
 export const RECON_DURATION_MS = 25000;
-export const SUPPLY_FLIGHT_MS = 3400;
+export const SUPPLY_FLIGHT_MS = 7350;
 export const SUPPLY_CLAIM_RADIUS = 2.4;
 export const SUPPLY_HOLD_MS = 1800;
 export const DEVOURER_DURATION_MS = 20000;
