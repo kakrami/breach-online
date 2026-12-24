@@ -149,7 +149,7 @@ export function createAuthoredWorldCollision(world) {
   }
 
   let stamp = 0;
-  function worldBlockerAt(x, z, y, height = PLAYER_HEIGHT, radius = PLAYER_RADIUS) {
+  function worldBlockerAt(x, z, y, height = PLAYER_HEIGHT, radius = PLAYER_RADIUS, ignoreEdible = false) {
     const px = Number(x),
       pz = Number(z),
       py = Number(y),
@@ -181,7 +181,7 @@ export function createAuthoredWorldCollision(world) {
             entry.visit = stamp;
             const c = entry.collider,
               b = entry.bounds;
-            if (colliderBlocksAt(c, b, px, pz, py, h, effectiveRadius)) return c;
+            if ((!ignoreEdible || !c.edibleId) && colliderBlocksAt(c, b, px, pz, py, h, effectiveRadius)) return c;
           }
         }
     return null;

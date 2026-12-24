@@ -1,7 +1,7 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.67';
-export const BUILD_ID = '20261224T061006Z';
-export const PROTOCOL_VERSION = 130;
+export const APP_VERSION = '4.14.68';
+export const BUILD_ID = '20261224T063213Z';
+export const PROTOCOL_VERSION = 131;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
 export const MAX_BOTS_PER_TEAM = 10;
@@ -30,9 +30,7 @@ export const DEVOURER_DURATION_MS = 40000;
 export const DEVOURER_SCALE = 3;
 export const DEVOURER_SPEED = 14;
 export const DEVOURER_EMERGED_SPEED = 22;
-export const DEVOURER_COOLDOWN_MS = 1000;
 export const DEVOURER_RISE_MS = 320;
-export const DEVOURER_EMERGE_MS = 5000;
 export const KILLSTREAK_ORDER = Object.freeze(['recon', 'resupply', 'ufo', 'earthquake', 'lightning', 'devourer', 'asteroids', 'solarnuke']);
 export const KILLSTREAK_SPECS = Object.freeze({
   recon: Object.freeze({
@@ -88,7 +86,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
   devourer: Object.freeze({
     id: 'devourer', name: 'THE DEVOURER', short: 'WORM', kills: 8,
     targeted: false, targetRadius: 3.6 * DEVOURER_SCALE,
-    description: 'Burrow for 40 seconds. Emerge for 5 seconds, then recover for 1 second. Solid structures provide shelter.',
+    description: 'Control the Devourer for 40 seconds. Toggle between burrowing and devouring; Enemy Sense guides you toward enemies.',
   }),
   solarnuke: Object.freeze({
     id: 'solarnuke',
