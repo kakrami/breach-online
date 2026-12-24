@@ -153,6 +153,16 @@ export function sweepHorizontalMovement({
       if (Math.abs(sz) > 1e-9) moved = attempt(px, pz + sz, px, pz) || moved;
       if (Math.abs(sx) > 1e-9) moved = attempt(px + sx, pz, px, pz) || moved;
     }
+    if (!moved && Math.hypot(sx,sz)>1e-7) {
+      // Axis-only fallbacks can wedge the capsule against a diagonal surface
+      // or a rotated prop. Search forward tangent directions without adding
+      // movement energy or stepping through any solid.
+      const angle=Math.atan2(sz,sx),distance=Math.hypot(sx,sz);
+      for(const turn of [Math.PI/6,-Math.PI/6,Math.PI/3,-Math.PI/3,Math.PI*17/36,-Math.PI*17/36]){
+        const stride=distance*Math.cos(turn);
+        if(attempt(px+Math.cos(angle+turn)*stride,pz+Math.sin(angle+turn)*stride,px,pz)){moved=true;break;}
+      }
+    }
     if (!moved) followGround();
   }
 

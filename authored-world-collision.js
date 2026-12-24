@@ -246,46 +246,43 @@ export function createAuthoredWorldCollision(world) {
     return floor;
   }
 
-  // A delayed correction or an old saved pose can start inside solid cover.
-  // Exit through the nearest face only. Never cross another solid or use
-  // this to mount a high surface, cross a wall or search for a new spawn.
+  // Resolve shallow pre-existing capsule overlaps, including rounded props
+  // and multi-collider corners. Every accepted path must reduce penetration
+  // and may never enter a new solid, exceed step height or cross a boundary.
   function recoverBoxOverlap(x, y, z, height, radius = PLAYER_RADIUS) {
-    const c = worldBlockerAt(x, z, y, height, radius);
-    if (c?.type !== 'box') return null;
-    const p = localPoint(c, x, z),
-      hx = c.w / 2,
-      hz = c.d / 2;
-    let dx = p.x - clamp(p.x, -hx, hx),
-      dz = p.z - clamp(p.z, -hz, hz);
-    const d = Math.hypot(dx, dz),
-      r = radius - HORIZONTAL_SKIN + 0.002;
-    if (d > 0) {
-      dx *= r / d - 1;
-      dz *= r / d - 1;
-    } else if (hx - Math.abs(p.x) < hz - Math.abs(p.z)) dx = (p.x < 0 ? -1 : 1) * (hx + r) - p.x;
-    else dz = (p.z < 0 ? -1 : 1) * (hz + r) - p.z;
-    const length = Math.hypot(dx, dz);
-    if (length > 4 * radius) return null;
-    const angle = (normalizeRot(c.rot || 0) * Math.PI) / 180,
-      cs = Math.cos(angle),
-      sn = Math.sin(angle);
-    const vx = dx * cs - dz * sn,
-      vz = dx * sn + dz * cs,
-      steps = Math.ceil(length / 0.08);
-    let px = x,
-      py = y,
-      pz = z;
-    for (let i = 1; i <= steps; i++) {
-      const nx = x + (vx * i) / steps,
-        nz = z + (vz * i) / steps,
-        ny = Math.max(y, terrainHeight(nx, nz));
-      if (ny - y > world.MAX_STEP_HEIGHT || worldMoveBlockedAt(nx, nz, ny, px, pz, height, radius, py))
-        return null;
-      px = nx;
-      py = ny;
-      pz = nz;
+    const c=worldBlockerAt(x,z,y,height,radius);
+    if(!c||!['box','round'].includes(c.type))return null;
+    const candidates=[],r=radius-HORIZONTAL_SKIN+.004;
+    if(c.type==='box'){
+      const p=localPoint(c,x,z),hx=c.w/2,hz=c.d/2;
+      let dx=p.x-clamp(p.x,-hx,hx),dz=p.z-clamp(p.z,-hz,hz),d=Math.hypot(dx,dz);
+      const angle=normalizeRot(c.rot||0)*Math.PI/180,cs=Math.cos(angle),sn=Math.sin(angle);
+      const add=(a,b)=>candidates.push([a*cs-b*sn,a*sn+b*cs]);
+      if(d>0)add(dx*(r/d-1),dz*(r/d-1));
+      for(const [a,b] of [[-hx-r-p.x,0],[hx+r-p.x,0],[0,-hz-r-p.z],[0,hz+r-p.z]])add(a,b);
+    }else{
+      const dx=x-c.x,dz=z-c.z,d=Math.hypot(dx,dz);
+      if(d>1e-7)candidates.push([dx*(c.r+r-d)/d,dz*(c.r+r-d)/d]);
     }
-    return worldBlockedAt(px, pz, py, height, radius) ? null : { x: px, y: py, z: pz };
+    // Small radial samples find exits when multiple shallow contacts overlap.
+    for(const distance of [radius*.5,radius,2*radius,3*radius,4*radius])
+      for(let i=0;i<16;i++)candidates.push([Math.cos(i*Math.PI/8)*distance,Math.sin(i*Math.PI/8)*distance]);
+    candidates.sort((a,b)=>Math.hypot(...a)-Math.hypot(...b));
+    for(const [dx,dz] of candidates){
+      const length=Math.hypot(dx,dz);
+      if(length<.001||length>4*radius)continue;
+      const ex=x+dx,ez=z+dz,ey=Math.max(y,terrainHeight(ex,ez));
+      if(ey-y>world.MAX_STEP_HEIGHT||worldBlockedAt(ex,ez,ey,height,radius))continue;
+      let px=x,py=y,pz=z,valid=true;
+      const steps=Math.ceil(length/.08);
+      for(let i=1;i<=steps;i++){
+        const nx=x+dx*i/steps,nz=z+dz*i/steps,ny=Math.max(y,terrainHeight(nx,nz));
+        if(ny-y>world.MAX_STEP_HEIGHT||worldMoveBlockedAt(nx,nz,ny,px,pz,height,radius,py)){valid=false;break;}
+        px=nx;py=ny;pz=nz;
+      }
+      if(valid)return {x:px,y:py,z:pz};
+    }
+    return null;
   }
 
   function worldBlockedAt(x, z, y, height = PLAYER_HEIGHT, radius = PLAYER_RADIUS) {
@@ -333,7 +330,7 @@ export function createAuthoredWorldCollision(world) {
 
   // Normal collision rejects new penetration, but a player who just stepped off
   // a roof can legitimately begin a frame slightly overlapping the wall/slab
-  // below. Allow motion that strictly reduces every existing overlap. Without
+  // below. Allow motion that does not deepen any existing overlap. Without
   // this, slow walk-offs could freeze horizontally against the ledge until the
   // player fell all the way to the ground.
   function worldMoveBlockedAt(
@@ -392,7 +389,7 @@ export function createAuthoredWorldCollision(world) {
             if (!wasBlocked) return true;
             const before = horizontalSignedDistance(c, b, fx, fz),
               after = horizontalSignedDistance(c, b, px, pz);
-            if (!(after > before + 0.0005)) return true;
+            if (after < before - 0.00001) return true;
           }
         }
     return false;

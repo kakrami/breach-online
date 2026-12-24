@@ -429,6 +429,7 @@ export class DamageService {
         'lightning',
         'asteroids',
         'solarnuke',
+        'devourer',
         ...MELEE_ORDER,
       ].includes(weapon)
         ? weapon
