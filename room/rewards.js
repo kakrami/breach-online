@@ -424,7 +424,7 @@ export class RewardsService {
     if(!effect||socket!==effect.ownerSocket||actor.hp<=0||actor.replaced||now>=effect.endsAt||effect.session!==this.room.metaCache?.match?.sessionId)return false;
     if(payload.action==='exit'){effect.endsAt=now;return true;}
     if(payload.action==='attack'){
-      if(effect.attack){effect.attack=null;effect.detour=null;effect.detourRetryAt=0;}
+      if(effect.attack)effect.attack=null;
       else {
         if(!this.devourerClear(effect.x,effect.z)){
           sendJson(socket,{t:'devourerNotice',reason:'cover'});return false;
@@ -452,7 +452,10 @@ export class RewardsService {
     if(active&&effect.throttle>.04){
       const distance=(effect.attack?DEVOURER_EMERGED_SPEED:DEVOURER_SPEED)*effect.throttle*dt;
       const clear=(x,z)=>Math.abs(x)<=limit&&Math.abs(z)<=limit&&(!effect.attack||this.devourerClear(x,z));
-      advanceDevourer(effect,dt,distance,clear,now);
+      const collision=this.room.world.worldCollision;
+      const slide=effect.attack&&collision?.slideAlongContact?
+        (x,z,y,dx,dz)=>collision.slideAlongContact(x,z,g.terrainHeight(x+dx,z+dz),dx,dz,10.5,5.55,true):null;
+      advanceDevourer(effect,dt,distance,clear,slide);
       effect.y=g.terrainHeight(effect.x,effect.z);
     }
     effect.moving=Math.hypot(effect.x-ox,effect.z-oz)>.001;

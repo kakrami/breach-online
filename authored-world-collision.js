@@ -314,6 +314,28 @@ export function createAuthoredWorldCollision(world) {
     return -Math.min(p.x + hx, hx - p.x, p.z + hz, hz - p.z);
   }
 
+  // Conventional sweep-and-slide: remove the inward component along the
+  // actual surface normal. No arbitrary headings, pathfinding, or lateral boost.
+  function slideAlongContact(x,z,y,dx,dz,height=PLAYER_HEIGHT,radius=PLAYER_RADIUS,ignoreEdible=false){
+    const px=x+dx,pz=z+dz,c=worldBlockerAt(px,pz,y,height,radius,ignoreEdible);
+    if(!c)return null;
+    let nx=0,nz=0;
+    if(c.type==='boundary'){
+      if(Math.abs(px)>ARENA_LIMIT-radius)nx=-Math.sign(px);
+      else if(Math.abs(pz)>ARENA_LIMIT-radius)nz=-Math.sign(pz);
+    }else{
+      // The gradient of signed distance is the local contact normal, also
+      // for rotated boxes, rounded props, ramps and corners.
+      const eps=.005,b={};
+      nx=horizontalSignedDistance(c,b,px+eps,pz)-horizontalSignedDistance(c,b,px-eps,pz);
+      nz=horizontalSignedDistance(c,b,px,pz+eps)-horizontalSignedDistance(c,b,px,pz-eps);
+    }
+    const n=Math.hypot(nx,nz);if(n<1e-7)return {x:0,z:0};
+    nx/=n;nz/=n;const into=dx*nx+dz*nz;
+    if(into>=-1e-7)return {x:0,z:0};
+    const vx=dx-into*nx,vz=dz-into*nz;
+    return {x:vx,z:vz};
+  }
   function colliderBlocksAt(collider, b, x, z, y, height, effectiveRadius) {
     if (collider.type === 'ramp') {
       if (!circleTouchesRamp(collider, x, z, effectiveRadius)) return false;
@@ -432,6 +454,7 @@ export function createAuthoredWorldCollision(world) {
     resolveCeilingCollision,
     recoverBoxOverlap,
     worldBlockerAt,
+    slideAlongContact,
     worldBlockedAt,
     worldMoveBlockedAt,
     worldHeightExpansionBlockedAt,

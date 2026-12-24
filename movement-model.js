@@ -47,6 +47,7 @@ export function sweepHorizontalMovement({
   stepUpHeight,
   maxStepHeight = 0.62,
   stepDistance = 0.12,
+  slideAlongContact = null,
 }) {
   let px = Number.isFinite(Number(x)) ? Number(x) : 0;
   let py = Number.isFinite(Number(y)) ? Number(y) : 0;
@@ -144,23 +145,19 @@ export function sweepHorizontalMovement({
     if (attempt(px + sx, pz + sz, fromX, fromZ)) continue;
 
     blockedAny = true;
-    const xFirst = Math.abs(sx) >= Math.abs(sz);
-    let moved = false;
-    if (xFirst) {
-      if (Math.abs(sx) > 1e-9) moved = attempt(px + sx, pz, px, pz) || moved;
-      if (Math.abs(sz) > 1e-9) moved = attempt(px, pz + sz, px, pz) || moved;
-    } else {
-      if (Math.abs(sz) > 1e-9) moved = attempt(px, pz + sz, px, pz) || moved;
-      if (Math.abs(sx) > 1e-9) moved = attempt(px + sx, pz, px, pz) || moved;
+    let moved=false,contact=null;
+    if(slideAlongContact){
+      const slide=contact=slideAlongContact(px,pz,py,sx,sz);
+      if(slide&&Math.hypot(slide.x,slide.z)>1e-7)moved=attempt(px+slide.x,pz+slide.z,px,pz);
     }
-    if (!moved && Math.hypot(sx,sz)>1e-7) {
-      // Axis-only fallbacks can wedge the capsule against a diagonal surface
-      // or a rotated prop. Search forward tangent directions without adding
-      // movement energy or stepping through any solid.
-      const angle=Math.atan2(sz,sx),distance=Math.hypot(sx,sz);
-      for(const turn of [Math.PI/6,-Math.PI/6,Math.PI/3,-Math.PI/3,Math.PI*17/36,-Math.PI*17/36]){
-        const stride=distance*Math.cos(turn);
-        if(attempt(px+Math.cos(angle+turn)*stride,pz+Math.sin(angle+turn)*stride,px,pz)){moved=true;break;}
+    if(!moved&&!contact){
+      const xFirst=Math.abs(sx)>=Math.abs(sz);
+      if(xFirst){
+        if(Math.abs(sx)>1e-9)moved=attempt(px+sx,pz,px,pz)||moved;
+        if(Math.abs(sz)>1e-9)moved=attempt(px,pz+sz,px,pz)||moved;
+      }else{
+        if(Math.abs(sz)>1e-9)moved=attempt(px,pz+sz,px,pz)||moved;
+        if(Math.abs(sx)>1e-9)moved=attempt(px+sx,pz,px,pz)||moved;
       }
     }
     if (!moved) followGround();
