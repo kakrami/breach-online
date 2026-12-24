@@ -1,3 +1,4 @@
+import {advanceDevourer} from './devourer-navigation.js';
 import {devourScenery} from './mapDetails.js';
 import { KILLSTREAK_SPECS, normalizeKillstreak, RECON_DURATION_MS, SUPPLY_FLIGHT_MS, SUPPLY_CLAIM_RADIUS, SUPPLY_HOLD_MS, DEVOURER_DURATION_MS, DEVOURER_SCALE, DEVOURER_SPEED, DEVOURER_EMERGED_SPEED, DEVOURER_RISE_MS } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
@@ -423,7 +424,7 @@ export class RewardsService {
     if(!effect||socket!==effect.ownerSocket||actor.hp<=0||actor.replaced||now>=effect.endsAt||effect.session!==this.room.metaCache?.match?.sessionId)return false;
     if(payload.action==='exit'){effect.endsAt=now;return true;}
     if(payload.action==='attack'){
-      if(effect.attack)effect.attack=null;
+      if(effect.attack){effect.attack=null;effect.detour=null;effect.detourRetryAt=0;}
       else {
         if(!this.devourerClear(effect.x,effect.z)){
           sendJson(socket,{t:'devourerNotice',reason:'cover'});return false;
@@ -449,21 +450,9 @@ export class RewardsService {
     const g=this.room.world.geometry,limit=Math.max(8,g.ARENA_LIMIT||80)-(effect.attack?5.65:2);
     const active=now-effect.inputAt<420,ox=effect.x,oz=effect.z;
     if(active&&effect.throttle>.04){
-      const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-      const turn=clamp(wrap(effect.desiredHeading-effect.heading),-dt*3.4,dt*3.4);
-      const h=wrap(effect.heading+turn),distance=(effect.attack?DEVOURER_EMERGED_SPEED:DEVOURER_SPEED)*effect.throttle*dt;
-      // Test the straight path first, then steer along either side of an obstruction.
-      // Never shrink or force a state change. The player may burrow at any time.
-      const headings=effect.attack?[h,h+.40,h-.40,h+.85,h-.85,h+1.2,h-1.2]:[h];
-      let moved=false;
-      for(const candidate of headings){
-        if(Math.abs(wrap(candidate-effect.heading))>Math.PI/2)continue;
-        const x=effect.x-Math.sin(candidate)*distance,z=effect.z-Math.cos(candidate)*distance;
-        if(Math.abs(x)>limit||Math.abs(z)>limit)continue;
-        if(effect.attack&&(!this.devourerClear((effect.x+x)/2,(effect.z+z)/2)||!this.devourerClear(x,z)))continue;
-        effect.x=x;effect.z=z;effect.heading=wrap(candidate);moved=true;break;
-      }
-      if(!moved)effect.heading=h;
+      const distance=(effect.attack?DEVOURER_EMERGED_SPEED:DEVOURER_SPEED)*effect.throttle*dt;
+      const clear=(x,z)=>Math.abs(x)<=limit&&Math.abs(z)<=limit&&(!effect.attack||this.devourerClear(x,z));
+      advanceDevourer(effect,dt,distance,clear,now);
       effect.y=g.terrainHeight(effect.x,effect.z);
     }
     effect.moving=Math.hypot(effect.x-ox,effect.z-oz)>.001;
