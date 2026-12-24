@@ -1,6 +1,6 @@
 import {advanceDevourer} from './devourer-navigation.js';
 import {devourScenery} from './mapDetails.js';
-import { KILLSTREAK_SPECS, normalizeKillstreak, RECON_DURATION_MS, SUPPLY_FLIGHT_MS, SUPPLY_CLAIM_RADIUS, SUPPLY_HOLD_MS, DEVOURER_DURATION_MS, DEVOURER_SCALE, DEVOURER_SPEED, DEVOURER_EMERGED_SPEED, DEVOURER_RISE_MS } from '../game-config.js';
+import { KILLSTREAK_SPECS, normalizeKillstreak, RECON_DURATION_MS, SOLAR_PRESENTATION_MS, SOLAR_AFTERGLOW_MS, SUPPLY_FLIGHT_MS, SUPPLY_CLAIM_RADIUS, SUPPLY_HOLD_MS, DEVOURER_DURATION_MS, DEVOURER_SCALE, DEVOURER_SPEED, DEVOURER_EMERGED_SPEED, DEVOURER_RISE_MS } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
 import {
   matchMode,
@@ -303,8 +303,8 @@ export class RewardsService {
     } else if (id === 'solarnuke') {
       this.room.killstreakEffects.push({
         ...base,
-        endsAt: now + 10000,
-        blastAt: now + 6000,
+        endsAt: now + SOLAR_PRESENTATION_MS + SOLAR_AFTERGLOW_MS,
+        blastAt: now + SOLAR_PRESENTATION_MS,
         blasted: false,
       });
     }
