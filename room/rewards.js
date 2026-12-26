@@ -236,8 +236,8 @@ export class RewardsService {
     } else if (id === 'ufo')
       this.room.killstreakEffects.push({
         ...base,
-        endsAt: now + 10500,
-        nextAt: now + 3400,
+        endsAt: now + 14100,
+        nextAt: now + 7000,
         maxVictims: 3,
         victims: [],
         abductions: [],
@@ -245,8 +245,8 @@ export class RewardsService {
     else if (id === 'lightning')
       this.room.killstreakEffects.push({
         ...base,
-        endsAt: now + 5200,
-        nextAt: now + 320,
+        endsAt: now + 7500,
+        nextAt: now + 2600,
         strikes: 0,
         maxStrikes: 5,
       });
@@ -264,7 +264,7 @@ export class RewardsService {
           radius = i === 0 ? 0 : spread,
           ix = clamp(x + Math.cos(angle) * radius, -mapLimit, mapLimit),
           iz = clamp(z + Math.sin(angle) * radius, -mapLimit, mapLimit),
-          warnAt = now + 200 + i * 225;
+          warnAt = now + 1800 + i * 225;
         // At a map corner several projected impacts can collapse to the same
         // point. Do not warn or apply the identical blast more than once.
         if (impacts.some((impact) => Math.hypot(ix - impact.x, iz - impact.z) < 0.01)) continue;
@@ -295,8 +295,8 @@ export class RewardsService {
       const seed = Math.floor(Math.random() * 0x7fffffff);
       this.room.killstreakEffects.push({
         ...base,
-        endsAt: now + 7500,
-        nextAt: now + 140,
+        endsAt: now + 8860,
+        nextAt: now + 1500,
         pulses: 0,
         seed,
       });
