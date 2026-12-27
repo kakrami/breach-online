@@ -1,5 +1,5 @@
 import { INFECTION_ROUND_INTENTS } from '../infection-rules.js';
-import { PROTOCOL_VERSION, modMovement } from '../game-config.js';
+import { MAX_PLAYERS, PROTOCOL_VERSION, modMovement } from '../game-config.js';
 import { matchAllowsLobbyEdits, matchAllowsMovement } from '../gameplay-phase.js';
 import { MAX_CUSTOM_MAP_MESSAGE_BYTES, MAX_MESSAGE_BYTES } from '../core/limits.js';
 import { parseJson, sendJson } from '../core/http.js';
@@ -33,7 +33,7 @@ export class MessagesService {
       if(++limit.joins>3){sendJson(socket,{t:'voice',op:'busy'});return;}
       if(!v){
         for(const [other,entry] of members)if(entry.id===me.clientId)this.voiceDrop(other);
-        if(members.size>=4){sendJson(socket,{t:'voice',op:'full'});return;}
+        if(members.size>=MAX_PLAYERS){sendJson(socket,{t:'voice',op:'full'});return;}
         members.set(socket,{id:me.clientId,name:me.name,session:crypto.randomUUID()});
       }
       if(v){sendJson(socket,{t:"voice",op:"roster",members:Array.from(members.values()),self:v.session});return;}
