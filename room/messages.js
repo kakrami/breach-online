@@ -50,6 +50,28 @@ export class MessagesService {
       }
       return;
     }
+    // Time delivered events, never claim to know the edge queue before dispatch.
+    // One weak record per socket, never persisted to attachments or storage.
+    if(messageType==='state'||messageType==='simTick'||messageType==='ping'){
+      const arrivals=this.room.arrivals??={sockets:new WeakMap(),last:0,peak:0,at:0};
+      let a=arrivals.sockets.get(socket);
+      if(!a){a={last:0,peak:0,states:0,ticks:0,drift:0,burst:0};arrivals.sockets.set(socket,a);}
+      const gap=receivedAt-(a.last||receivedAt), shared=receivedAt-(arrivals.last||receivedAt);
+      if(shared>arrivals.peak){arrivals.peak=shared;arrivals.at=receivedAt;}
+      arrivals.last=receivedAt;
+      a.peak=Math.max(a.peak,gap);
+      if(gap<=2&&a.last)a.burst++;
+      a.last=receivedAt;
+      if(messageType==='state')a.states++;
+      if(messageType==='simTick')a.ticks++;
+      // Difference of intervals cancels clock offset. Includes transport and
+      // dispatch jitter, not a one-way latency estimate.
+      if(Number.isSafeInteger(payload.sentMs)&&payload.sentMs>=0){
+        if(a.sent!=null&&payload.sentMs>=a.sent&&payload.sentMs-a.sent<10000)
+          a.drift=Math.max(a.drift,receivedAt-a.received-(payload.sentMs-a.sent));
+        a.sent=payload.sentMs;a.received=receivedAt;
+      }
+    }
     const meta = await this.room.getMeta();
     if (!meta) return;
     if (Number(meta.protocol) !== PROTOCOL_VERSION) {

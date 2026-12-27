@@ -136,6 +136,8 @@ export class RoundsService {
   prepareRound(meta, now = Date.now()) {
     this.room.moon.clearMoonSupply(meta);
     this.room.persistence.pendingScores.clear();
+    this.room.roomTiming=null;
+    this.room.arrivals=null;
     this.room.lastSimAt = now;
     this.room.simAccumulatorMs = 0;
     const old = meta.match,
@@ -378,6 +380,8 @@ export class RoundsService {
     if (match.status === MATCH_STATUS.WAITING) return;
     if (match.status === MATCH_STATUS.WARMUP && match.warmupEndsAt && now >= match.warmupEndsAt) {
       // The elapsed warmup interval belongs entirely to the frozen phase.
+      this.room.arrivals=null;
+      this.room.roomTiming=null;
       this.room.lastSimAt = now;
       this.room.simAccumulatorMs = 0;
       Object.assign(match, {

@@ -563,13 +563,33 @@ export class MovementCommandsService {
     await this.room.simulation.stepSimulation(now, meta);
     return;
   }
+  sampleArrivals(socket,now) {
+    const a=this.room.arrivals,own=a?.sockets.get(socket);
+    if(!own)return;
+    let peers=0,peerSilenceMs=0;
+    // Expose only an aggregate of currently connected peers, no IDs, names,
+    // positions, payloads or peer-supplied timing values.
+    for(const peer of this.room.ctx.getWebSockets()){
+      if(peer===socket)continue;
+      const other=a.sockets.get(peer);
+      if(!other)continue;
+      peers++;
+      peerSilenceMs=Math.max(peerSilenceMs,now-other.last);
+    }
+    const sample={states:own.states,ticks:own.ticks,peakMs:own.peak,burst:own.burst,
+      intervalStretchMs:own.sent==null?null:own.drift,peers,peerSilenceMs:peers?peerSilenceMs:null,
+      roomPeakMs:a.peak,roomPeakAt:a.at};
+    own.peak=own.burst=own.states=own.ticks=own.drift=0;
+    return sample;
+  }
   async onPing({ socket, payload, me, meta, now }) {
     const diag =
       payload.diag === 1
         ? {
             stateAgeMs: Math.max(0, now - finiteNumber(me.lastStateAt, now)),
             roomTiming:this.room.roomTiming,
-            handlerMs: Math.max(0, Date.now() - now),
+            handlerMs: Math.max(0, Date.now() - now)||null,
+            arrivals:matchAllowsMovement(meta.match)?this.sampleArrivals(socket,now):undefined,
             clientBufferBytes: Math.max(0,Math.min(100000000, finiteNumber(payload.bufferedBytes,0))),
             lastStateGapMs: Math.max(0, finiteNumber(me.diagLastStateGapMs, 0)),
             maxStateGapMs: Math.max(0, finiteNumber(me.diagMaxStateGapMs, 0)),
@@ -591,7 +611,10 @@ export class MovementCommandsService {
       };
       socket.serializeAttachment(me);
     }
-    await this.room.presence.refreshDirectoryHeartbeat(meta, now);
+    // A directory fetch can outlive this tick or even the round. Never
+    // resume gameplay with the old ping timestamp after that external I/O.
+    const refresh=this.room.presence.refreshDirectoryHeartbeat(meta, now).catch(()=>false);
+    if(this.room.ctx?.waitUntil)this.room.ctx.waitUntil(refresh);
     await this.room.simulation.stepSimulation(now, meta);
   }
 }

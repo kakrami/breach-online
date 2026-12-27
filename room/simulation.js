@@ -82,15 +82,27 @@ export class SimulationService {
       }
     } finally {
       work.active=false;
-      const timing=this.room.roomTiming??={maxBatchMs:0,deferrals:0,batches:0};
+      const timing=this.room.roomTiming??={maxBatchMs:null,deferrals:0,batches:0};
       timing.batches++;
       timing.steps=fixedSteps;
       timing.debtMs=Math.round(this.room.simAccumulatorMs);
       timing.gapMs=Math.round(simDeltaMs);
       timing.deferrals+=work.deferrals;
       timing.checks=32-work.left;
-      timing.batchMs=Math.round(performance.now()-started);
-      timing.maxBatchMs=Math.max(timing.maxBatchMs,timing.batchMs);
+      // Worker clocks can stay frozen through synchronous JS. An unchanged
+      // clock cannot measure CPU time. Keep it distinct from a fast batch.
+      const elapsed=performance.now()-started;
+      timing.batchMs=elapsed>0?Math.ceil(elapsed*100)/100:null;
+      if(timing.batchMs!=null)timing.maxBatchMs=Math.max(timing.maxBatchMs||0,timing.batchMs);
+      if(simDeltaMs>=250 && matchAllowsMovement(match)){
+        timing.lastGapAt=now;
+        timing.lastGapMs=timing.gapMs;
+        timing.beforeGapChecks=timing.previousChecks??0;
+        timing.beforeGapDeferrals=timing.previousDeferrals??0;
+        timing.gaps=(timing.gaps||0)+1;
+      }
+      timing.previousChecks=timing.checks;
+      timing.previousDeferrals=work.deferrals;
       this.room.inSimulationBatch = false;
       this.room.recipientCache = null;
     }
@@ -109,7 +121,13 @@ export class SimulationService {
     if (now - this.room.lastPersistAt >= BOT_PERSIST_INTERVAL_MS) {
       this.room.lastPersistAt = now;
       try {
+        const before=Date.now();
         await this.room.ctx.storage.put('bots', this.room.bots);
+        if(this.room.roomTiming){
+          const at=Date.now();
+          this.room.roomTiming.botSaveAt=at;
+          this.room.roomTiming.botSaveWaitMs=at>before?at-before:null;
+        }
       } catch {}
     }
     if (now >= meta.expiresAt - 60_000) {
