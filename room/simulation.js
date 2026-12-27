@@ -52,7 +52,11 @@ export class SimulationService {
     const fixedSeconds = SIM_FIXED_STEP_MS / 1000;
     let simAt = now - this.room.simAccumulatorMs;
     let fixedSteps = 0;
-    const maxFixedSteps = Math.ceil(SIM_MAX_CATCHUP_MS / SIM_FIXED_STEP_MS);
+    // Carry remaining simulation debt forward under the existing 400 ms ceiling.
+    const maxFixedSteps = 3;
+    const work=this.room.navWork??={};
+    Object.assign(work,{active:true,left:32,deferrals:0});
+    const started=performance.now();
     // Cache eligibility only during synchronous work. Player state remains live.
     this.room.inSimulationBatch = true;
     try {
@@ -77,6 +81,16 @@ export class SimulationService {
         this.stepRegeneration(now, settings);
       }
     } finally {
+      work.active=false;
+      const timing=this.room.roomTiming??={maxBatchMs:0,deferrals:0,batches:0};
+      timing.batches++;
+      timing.steps=fixedSteps;
+      timing.debtMs=Math.round(this.room.simAccumulatorMs);
+      timing.gapMs=Math.round(simDeltaMs);
+      timing.deferrals+=work.deferrals;
+      timing.checks=32-work.left;
+      timing.batchMs=Math.round(performance.now()-started);
+      timing.maxBatchMs=Math.max(timing.maxBatchMs,timing.batchMs);
       this.room.inSimulationBatch = false;
       this.room.recipientCache = null;
     }

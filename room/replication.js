@@ -52,10 +52,11 @@ export class ReplicationService {
       }
     }
   }
-  broadcastRecipients() {
+  broadcastRecipients(except=null) {
     if (this.room.recipientCache) return this.room.recipientCache;
     const recipients = [];
     for (const ws of this.room.ctx.getWebSockets()) {
+      if(ws===except&&!this.room.inSimulationBatch)continue;
       const actor = ws.deserializeAttachment();
       if (actor?.clientId && !actor.replaced)
         recipients.push({
@@ -68,7 +69,7 @@ export class ReplicationService {
   }
   broadcast(payload, exceptSocket = null) {
     const message = JSON.stringify(payload);
-    for (const { ws } of this.broadcastRecipients()) {
+    for (const { ws } of this.broadcastRecipients(exceptSocket)) {
       if (ws === exceptSocket) continue;
       try {
         ws.send(message);

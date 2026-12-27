@@ -236,7 +236,12 @@ export class GameRoom {
   get navigator() {
     if (this.botNavigationWorld !== this.world) {
       this.botNavigationWorld = this.world;
-      this.botNavigator = createBotNavigator(this.world);
+      const base=this.coverBase;
+      // Custom and infection geometry may change without a static cover revision.
+      const stable=base && this.world.id===base.id && !this.infectionDirector?.field?.base && base.id!=='custom-map';
+      if(!stable || this.edgeCache?.base!==base)
+        this.edgeCache=stable?{base,checks:new Map()}:null;
+      this.botNavigator = createBotNavigator(this.world,this.navWork??={},this.edgeCache);
     }
     return this.botNavigator;
   }

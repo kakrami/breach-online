@@ -1,9 +1,10 @@
 // Compact layered navigation storage. The v2 format preserves exact float32
 // elevations and directed neighbor order while encoding small integer deltas.
 export function decodeNavigationInts(value, signed = false) {
-  const bytes = Uint8Array.from(atob(value), c => c.charCodeAt(0));
+  const bytes = atob(value);
   let n = 0, shift = 0, out = [];
-  for (const b of bytes) {
+  for (let i=0;i<bytes.length;i++) {
+    const b=bytes.charCodeAt(i);
     n |= (b & 127) << shift;
     if (b & 128) { shift += 7; if (shift > 28) throw Error('Invalid navigation integer'); }
     else { out.push(signed ? (n >>> 1) ^ -(n & 1) : n >>> 0); n = shift = 0; }

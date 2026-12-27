@@ -307,6 +307,10 @@ export default {
           'content-type': 'application/json',
         },
         body: JSON.stringify(body),
+      }).catch(error=>{
+        if(!error?.overloaded)throw error;
+        console.warn('Room ticket overload',code);
+        return Response.json({error:'Room busy. Please retry shortly.'},{status:503});
       });
       let data = {};
       try {

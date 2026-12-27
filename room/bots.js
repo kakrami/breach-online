@@ -674,6 +674,7 @@ export class BotsService {
           };
           if (!this.room.botNavigator.clear(bot, target)) {
             bot.routePath = this.room.botNavigator.route(bot, target, solidActors);
+            if(navigator.deferred)bot.routeCheckAt=now+65;
             bot.routeGoalX = goalX;
             bot.routeGoalY = goalY;
             bot.routeGoalZ = goalZ;

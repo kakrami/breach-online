@@ -64,6 +64,7 @@ export class MessagesService {
     await this.room.ensureSimulation(meta);
     let me = socket.deserializeAttachment() || {};
     if (!me.clientId || me.replaced) return;
+    const original=me;
     const resultWrite = this.room.persistence.retryLastResultPersistence(receivedAt);
     if (resultWrite) void resultWrite.catch(() => {});
     const now = receivedAt;
@@ -97,7 +98,7 @@ export class MessagesService {
         verticalVelocity: 0,
         driveX:0,driveZ:0,moveSpeed: 0,
       };
-    socket.serializeAttachment(me);
+    if(me!==original || me.traversal || me.ladder)socket.serializeAttachment(me);
     if (payload.t === 'name') {
       return this.room.lobbyCommands.onName({
         socket,

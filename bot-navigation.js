@@ -20,7 +20,11 @@ function decodeDetailedGrid(encoded){
   if (!encoded || ![1,2].includes(encoded.version))return null;
   let baked=decodedDetailedGrid.get(encoded);
   if(baked)return baked;
-  const unpack=(value)=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
+  const unpack=value=>{
+    const s=atob(value), bytes=new Uint8Array(s.length);
+    for(let i=0;i<s.length;i++)bytes[i]=s.charCodeAt(i);
+    return bytes;
+  };
   const edgeOffsets = encoded.version===2 ? decodeNavigationCounts(encoded.edgeOffsets) : new Uint32Array(unpack(encoded.edgeOffsets).buffer);
   baked={
     offsets:encoded.version===2 ? decodeNavigationCounts(encoded.offsets) : new Uint32Array(unpack(encoded.offsets).buffer),
@@ -37,7 +41,7 @@ export function usesLayeredNavigation(world) {
   const g=world.geometry;
   return g.AUTHORED_HEIGHTFIELD?.size > 129 || !!g.BUILDING_PLAYER_RAMPS?.length || !!g.ELEVATION_OBJECTS?.length;
 }
-export function createNavigationGrid(world, encoded = world.changedCover && !world.navigationChangedColliders ? null : navigationData[world.id]) {
+export function createNavigationGrid(world, encoded = world.changedCover && !world.navigationChangedColliders ? null : navigationData[world.id], work=null, reuse=null) {
   const g = world.geometry,
     c = world.worldCollision,
     detailed = g.AUTHORED_HEIGHTFIELD?.size > 129 || world.id === 'foundry' || world.id === 'custom-map' && usesLayeredNavigation(world),
@@ -60,16 +64,30 @@ export function createNavigationGrid(world, encoded = world.changedCover && !wor
   // Only cells around altered collision geometry need to be recalculated.
   // Unaffected nodes/edges still use the exact compiled map graph.
   const dirtyNodes = new Set(), dirtyEdges = new Set();
+  // Persist only numeric edge decisions. Search nodes and actor paths belong
+  // to one geometry revision. An edit invalidates every edge in its swept halo.
+  const checks=reuse?.checks??new Map(), affected=[];
+  const changed=new Set(world.navigationChangedColliders||[]);
+  const prior=reuse?.shapes??new Set();
+  if(reuse){
+    for(const shape of prior)if(!changed.has(shape))checks.clear();
+    reuse.shapes=changed;
+  }
   if ((data || baked) && world.navigationChangedColliders?.length) {
     const maxMove = Math.max(...moves.map(([x,z]) => Math.max(Math.abs(x),Math.abs(z))));
     for(const shape of world.navigationChangedColliders) {
       const half = shape.type === 'round' ? shape.r : shape.type === 'pyramid' ? shape.base/2 : Math.hypot(shape.w||0,shape.d||0)/2;
       const pad = half + radius + 0.75;
+      affected.push({x:shape.x,z:shape.z,pad});
       const x0=Math.max(-extent,Math.floor((shape.x-pad)/step)), x1=Math.min(extent,Math.ceil((shape.x+pad)/step));
       const z0=Math.max(-extent,Math.floor((shape.z-pad)/step)), z1=Math.min(extent,Math.ceil((shape.z+pad)/step));
       for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)dirtyNodes.add((x+extent)*width+z+extent);
       for(let x=Math.max(-extent,x0-maxMove);x<=Math.min(extent,x1+maxMove);x++)
-        for(let z=Math.max(-extent,z0-maxMove);z<=Math.min(extent,z1+maxMove);z++)dirtyEdges.add((x+extent)*width+z+extent);
+        for(let z=Math.max(-extent,z0-maxMove);z<=Math.min(extent,z1+maxMove);z++){
+          const k=(x+extent)*width+z+extent;
+          dirtyEdges.add(k);
+          if(!prior.has(shape))checks.delete(k);
+        }
     }
   }
   if (baked && (baked.offsets.length!==cells+1 || baked.edgeOffsets.length!==baked.heights.length+1))
@@ -144,6 +162,30 @@ export function createNavigationGrid(world, encoded = world.changedCover && !wor
     }
     return Math.abs(py - b.y) < 0.8;
   }
+  function checked(a,b){
+    if(!work?.active)return clear(a,b);
+    // An edge whose swept bounds miss every edit has the original answer,
+    // even if a longer edge from this same cell crosses a changed surface.
+    if(baked && a.bakedIndex>=0 && b.bakedIndex>=0 &&
+       !affected.some(p=>p.x+p.pad>=Math.min(a.x,b.x)&&p.x-p.pad<=Math.max(a.x,b.x)&&
+                         p.z+p.pad>=Math.min(a.z,b.z)&&p.z-p.pad<=Math.max(a.z,b.z))){
+      for(let i=baked.edgeOffsets[a.bakedIndex];i<baked.edgeOffsets[a.bakedIndex+1];i++)
+        if(baked.neighbors[i]===b.bakedIndex)return true;
+      return false;
+    }
+    const cell=a.cell??a.key;
+    let row=checks.get(cell);
+    if(!row)checks.set(cell,row=new Map());
+    const key=(a.key%4096)*4294967296+b.key;
+    if(row.has(key))return row.get(key);
+    // Resume an unfinished cell on the next search without recording a
+    // partially evaluated neighbor list as complete.
+    if(work.left<=0)throw deferredSearch;
+    work.left--;
+    const ok=clear(a,b);
+    row.set(key,ok);
+    return ok;
+  }
   function neighbors(n) {
     const cached = layered ? edges.get(n.key) : edges[n.key];
     if (cached) return cached;
@@ -159,7 +201,7 @@ export function createNavigationGrid(world, encoded = world.changedCover && !wor
       const mask = useData ? data.charCodeAt(n.key * bytesPerCell + (i >> 3)) : 255;
       if (!(mask & (1 << (i & 7)))) continue;
       for (const b of nodesAt(n.ix + moves[i][0], n.iz + moves[i][1])) {
-        if (useData || clear(n,b)) out.push(b);
+        if (useData || checked(n,b)) out.push(b);
       }
     }
     if (layered) edges.set(n.key,out); else edges[n.key]=out;
@@ -168,10 +210,11 @@ export function createNavigationGrid(world, encoded = world.changedCover && !wor
   return { node, nodesAt, neighbors, clear, step, radius, height, extent, width, cells, moves, bytesPerCell };
 }
 
-export function createBotNavigator(world) {
+const deferredSearch=Symbol('deferred navigation');
+export function createBotNavigator(world,work=null,reuse=null) {
   const g = world.geometry,
     c = world.worldCollision;
-  const { nodesAt, neighbors, clear, step, radius, height, cells, extent, width, moves } = createNavigationGrid(world);
+  const { nodesAt, neighbors, clear, step, radius, height, cells, extent, width, moves } = createNavigationGrid(world,undefined,work,reuse);
   const nearBody = new Uint8Array(cells);
   const ladderConnections = new Map(),
     dropConnections = new Map(),
@@ -194,7 +237,18 @@ export function createBotNavigator(world) {
       .sort((a, b) => Math.hypot(a.x - p.x, a.y-p.y, a.z - p.z) - Math.hypot(b.x - p.x, b.y-p.y, b.z - p.z))
       .find((n) => clear(p, n) && segment(p, n));
   }
-  function route(from, to, actors = []) {
+  let deferred=false;
+  function route(from,to,actors=[]){
+    deferred=false;
+    try{return searchRoute(from,to,actors);}
+    catch(error){
+      if(error!==deferredSearch)throw error;
+      deferred=true;
+      work.deferrals++;
+      return [];
+    }
+  }
+  function searchRoute(from, to, actors = []) {
     // Limit dynamic collision checks to actors near this edge. Keep the
     // original sample spacing and vertical overlap test for those actors.
     const bodies = actors
@@ -453,6 +507,7 @@ export function createBotNavigator(world) {
     approach,
     reachable,
     dropExit,
+    get deferred(){return deferred;},
     cacheStats: () => ({ ...routeStats, entries: routeMemo.size, points: routeMemoPoints }),
   };
 }

@@ -568,6 +568,7 @@ export class MovementCommandsService {
       payload.diag === 1
         ? {
             stateAgeMs: Math.max(0, now - finiteNumber(me.lastStateAt, now)),
+            roomTiming:this.room.roomTiming,
             handlerMs: Math.max(0, Date.now() - now),
             clientBufferBytes: Math.max(0,Math.min(100000000, finiteNumber(payload.bufferedBytes,0))),
             lastStateGapMs: Math.max(0, finiteNumber(me.diagLastStateGapMs, 0)),
