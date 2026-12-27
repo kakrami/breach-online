@@ -11,6 +11,65 @@ export class MessagesService {
   constructor(room) {
     this.room = room;
   }
+  // Opted-in live sockets only. Nothing is copied to room storage or replay.
+  voiceDrop(socket){
+    if(!this.voice?.delete(socket))return;
+    this.voiceRoster();
+  }
+  voiceRoster(){
+    const members=Array.from(this.voice.values(),v=>({id:v.id,name:v.name,session:v.session}));
+    for(const [s,v] of this.voice)sendJson(s,{t:'voice',op:'roster',members,self:v.session});
+  }
+  roomVoice(socket,p,now){
+    const me=socket.deserializeAttachment();
+    if(!me?.clientId||me.replaced||me.bot||this.room.departures?.has(socket))return;
+    const members=this.voice??=new Map(),v=members.get(socket);
+    if(p.op==='leave'){this.voiceDrop(socket);return;}
+    const limits=this.voiceLimits??=new WeakMap();
+    let limit=limits.get(socket);
+    if(!limit||now-limit.at>=10000){limit={at:now,count:0,joins:0};limits.set(socket,limit);}
+    if(++limit.count>80)return;
+    if(p.op==='join'){
+      if(++limit.joins>3){sendJson(socket,{t:'voice',op:'busy'});return;}
+      if(!v){
+        for(const [other,entry] of members)if(entry.id===me.clientId)this.voiceDrop(other);
+        if(members.size>=4){sendJson(socket,{t:'voice',op:'full'});return;}
+        members.set(socket,{id:me.clientId,name:me.name,session:crypto.randomUUID()});
+      }
+      if(v){sendJson(socket,{t:"voice",op:"roster",members:Array.from(members.values()),self:v.session});return;}
+      this.voiceRoster();
+      // Optional server-only, short-lived TURN REST credentials. No key is sent.
+      const env=this.room.env;
+      if(env?.VOICE_TURN_SECRET&&/^turns?:[a-z0-9.-]+(:\d+)?(\?transport=(tcp|udp))?$/i.test(env.VOICE_TURN_URL||'')){
+        const session=members.get(socket).session;
+        this.room.ctx.waitUntil(this.turn(socket,session,env).catch(()=>{}));
+      }
+      return;
+    }
+    if(!v||p.from!==v.session||p.op!=='signal')return;
+    const data=p.data;
+    let clean;
+    if(['offer','answer'].includes(data?.type)&&typeof data.sdp==='string'&&
+       data.sdp.startsWith('v=0')&&data.sdp.split(/^m=/m).length===2&&/^m=audio /m.test(data.sdp))
+      clean={type:data.type,sdp:data.sdp};
+    else if(typeof data?.candidate==='string'&&data.candidate.startsWith('candidate:')&&data.candidate.length<1024&&
+      typeof data.sdpMid==='string'&&data.sdpMid.length<32)
+      clean={candidate:data.candidate,sdpMid:data.sdpMid,sdpMLineIndex:0};
+    else return;
+    for(const [dest,peer] of members)if(dest!==socket&&peer.session===p.to){
+      const current=dest.deserializeAttachment();
+      if(current?.clientId===peer.id&&!current.replaced)
+        sendJson(dest,{t:'voice',op:'signal',from:v.session,to:peer.session,data:clean});
+      break;
+    }
+  }
+  async turn(socket,session,env){
+    const enc=new TextEncoder(),username=Math.floor(Date.now()/1000+3600)+':'+session;
+    const key=await crypto.subtle.importKey('raw',enc.encode(env.VOICE_TURN_SECRET),{name:'HMAC',hash:'SHA-1'},false,['sign']);
+    const mac=await crypto.subtle.sign('HMAC',key,enc.encode(username));
+    if(this.voice.get(socket)?.session===session)
+      sendJson(socket,{t:'voice',op:'turn',session,urls:env.VOICE_TURN_URL,username,credential:btoa(String.fromCharCode(...new Uint8Array(mac)))});
+  }
   async webSocketMessage(socket, message) {
     const receivedAt = Date.now();
     if (!this.room.access.allowSocketMessage(socket, '__all__', receivedAt)) return;
@@ -27,6 +86,10 @@ export class MessagesService {
     if (!payload) return;
     if (messageBytes > MAX_MESSAGE_BYTES && !['startMatch','lobbySetup'].includes(String(payload.t || ''))) {
       socket.close(1009, 'Message too large');
+      return;
+    }
+    if(payload.t==='voice'){
+      if(messageBytes<=12288)this.roomVoice(socket,payload,receivedAt);
       return;
     }
     const messageType = String(payload.t || '');

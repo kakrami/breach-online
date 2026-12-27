@@ -598,6 +598,7 @@ export class MovementCommandsService {
         : undefined;
     sendJson(socket, {
       t: 'pong',
+      ...(payload.voice&&{voice:this.room.messages?.voice?.get(socket)?.session||false}),
       at: now,
       movementSync: true,
       clientAt: finiteNumber(payload.clientAt, 0),

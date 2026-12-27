@@ -251,6 +251,7 @@ export class GameRoom {
   // Either event may arrive alone. Save the authoritative snapshot exactly
   // once, before closing an errored socket. Late events cannot evict its heir.
   finishSocket(socket, source) {
+    this.messages.voiceDrop(socket);
     const pending = this.departures.get(socket);
     if (pending) return pending;
     const task = this.detachSocket(socket, source);
