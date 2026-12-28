@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.123';
-export const BUILD_ID = '20261228T193000Z';
+export const APP_VERSION = '4.14.124';
+export const BUILD_ID = '20261228T204500Z';
 export const PROTOCOL_VERSION = 135;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -32,7 +32,7 @@ export const DEVOURER_SCALE = 3;
 export const DEVOURER_SPEED = 14;
 export const DEVOURER_EMERGED_SPEED = 22;
 export const DEVOURER_RISE_MS = 320;
-export const NULLIFIER = Object.freeze({arrival:6000,altitude:38,duration:30000,hold:10000,grace:3000,interval:780,radius:9});
+export const NULLIFIER = Object.freeze({arrival:6000,altitude:38,duration:30000,bloom:310,hold:10000,grace:3000,interval:780,radius:9});
 export const veilAllows=(kind)=>['smoke','repair','cleanse','supply'].includes(kind);
 export const KILLSTREAK_ORDER = Object.freeze(['recon', 'resupply', 'ufo', 'earthquake', 'nullifier', 'lightning', 'devourer', 'asteroids', 'solarnuke']);
 export const KILLSTREAK_SPECS = Object.freeze({
@@ -78,7 +78,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
   }),
   nullifier: Object.freeze({
     id:'nullifier',name:'NULLIFIER',short:'NULL',kills:6,targeted:false,
-    description:'Move over foes and drop a shadow cloud below you. Silences for 10s.',
+    description:'Cast shadow clouds over the map. Exposed foes are silenced for 10s.',
   }),
   asteroids: Object.freeze({
     id: 'asteroids',

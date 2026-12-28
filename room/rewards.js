@@ -449,6 +449,7 @@ export class RewardsService {
   stepShadow(f,now){
     const owner=this.mutableCombatant(f.ownerId);
     if(!owner||owner.actor.hp<=0||owner.socket!==f.ownerSocket||f.session!==this.room.metaCache.match.sessionId){f.endsAt=now;return;}
+    if(f.cloud&&now>=f.cloud.at)this.bloomShadow(f,now);
     const dt=clamp((now-f.lastAt)/1000,0,.2),limit=Math.max(4,this.room.world.geometry.ARENA_LIMIT-N.radius);
     f.lastAt=now;
     if(now-f.inputAt<350){
@@ -464,16 +465,31 @@ export class RewardsService {
       const d=Math.max(1,Math.hypot(p.x,p.z));
       f.dx=p.x/d;f.dz=p.z/d;f.heading=p.heading;f.inputAt=now;return true;
     }
-    if(p.action!=='attack'||now<f.next||this.veil(f.ownerId,now))return false;
+    if(p.action!=='attack'||f.cloud||now+N.bloom>=f.endsAt||now<f.next||this.veil(f.ownerId,now))return false;
+    const {x,z}=p,g=this.room.world.geometry;
+    if(!Number.isFinite(x)||!Number.isFinite(z)||Math.max(Math.abs(x),Math.abs(z))>g.ARENA_LIMIT)return false;
+    const surfaceY=p.surfaceY;
+    if(!Number.isFinite(surfaceY)||surfaceY>f.y||surfaceY<g.terrainHeight(x,z)-.25)return false;
+    const ox=f.x,oy=f.y-1.2,oz=f.z;
+    const u=this.room.world.serverCollision.segmentFirstWorldOcclusionT(ox,oy,oz,x,surfaceY-.12,z);
+    if(u==null)return false;
+    const center={x:ox+(x-ox)*u,z:oz+(z-oz)*u,surfaceY:oy+(surfaceY-.12-oy)*u};
     f.next=now+N.interval;
+    f.cloud={...center,castAt:now,at:now+N.bloom};
+    this.room.replication.broadcast({...this.shadowPacket(f,'cast'),...center,originX:f.x,originZ:f.z,targets:[],until:now+N.bloom+N.hold,at:now});return true;
+  }
+  bloomShadow(f,now){
+    const {x,z,castAt,surfaceY:y}=f.cloud;f.cloud=null;
+    const world=this.room.world;
     const targets=[],until=now+N.hold;
     for(const {id,actor} of this.killstreakEnemies(f.ownerId,f.ownerTeam,now)){
-      if(Math.hypot(actor.x-f.x,actor.z-f.z)>N.radius||
+      if(Math.hypot(actor.x-x,actor.z-z)>N.radius||!actorIsOutdoors(world,actor)||
+        !world.serverCollision.blastHasLineOfSight(x,y+1,z,actor.x,actor.y+1,actor.z)||
         this.room.killstreakEffects.some(v=>v.kind==='veil'&&v.target===id&&v.endsAt>now))continue;
       this.room.killstreakEffects.push({kind:'veil',target:id,ownerId:f.ownerId,ownerTeam:f.ownerTeam,until,endsAt:until+N.grace});
       targets.push(id);
     }
-    this.room.replication.broadcast({...this.shadowPacket(f,'cast'),targets,until,at:now});return true;
+    if(targets.length)this.room.replication.broadcast({...this.shadowPacket(f,'bloom'),x,z,castAt,targets,until,at:now});
   }
   devourerCommand(socket, actor, payload, now) {
     const effect=this.room.killstreakEffects.find(e=>['devourer','nullifier'].includes(e.kind)&&e.id===payload.id&&e.ownerId===actor.clientId);
