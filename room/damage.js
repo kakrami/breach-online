@@ -163,6 +163,7 @@ export class DamageService {
     }
     target.regenAt = now + settings.combat.regenDelayMs;
     const wasted = target.hp <= 0;
+    if(wasted)this.room.rewards?.clearVeil?.(target.clientId,now,attackerId);
     let killAward = {
       multiKill: 0,
       finalKill: false,
@@ -300,6 +301,7 @@ export class DamageService {
     bot.hp = Math.max(0, bot.hp - damage);
     bot.regenAt = now + settings.combat.regenDelayMs;
     const wasted = bot.hp <= 0;
+    if(wasted)this.room.rewards?.clearVeil?.(bot.id,now,attackerId);
     let killAward = {
       multiKill: 0,
       finalKill: false,

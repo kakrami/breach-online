@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.114';
-export const BUILD_ID = '20261227T230347Z';
+export const APP_VERSION = '4.14.115';
+export const BUILD_ID = '20261227T233010Z';
 export const PROTOCOL_VERSION = 135;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -32,7 +32,9 @@ export const DEVOURER_SCALE = 3;
 export const DEVOURER_SPEED = 14;
 export const DEVOURER_EMERGED_SPEED = 22;
 export const DEVOURER_RISE_MS = 320;
-export const KILLSTREAK_ORDER = Object.freeze(['recon', 'resupply', 'ufo', 'earthquake', 'lightning', 'devourer', 'asteroids', 'solarnuke']);
+export const NULLIFIER = Object.freeze({duration:30000,hold:6000,grace:3000,interval:2200,radius:9});
+export const veilAllows=(kind)=>['smoke','repair','cleanse','supply'].includes(kind);
+export const KILLSTREAK_ORDER = Object.freeze(['recon', 'resupply', 'ufo', 'earthquake', 'nullifier', 'lightning', 'devourer', 'asteroids', 'solarnuke']);
 export const KILLSTREAK_SPECS = Object.freeze({
   recon: Object.freeze({
     id: 'recon',
@@ -73,6 +75,10 @@ export const KILLSTREAK_SPECS = Object.freeze({
     kills: 6,
     targeted: false,
     description: 'Disrupts enemy aim and movement across the map.',
+  }),
+  nullifier: Object.freeze({
+    id:'nullifier',name:'NULLIFIER',short:'NULL',kills:6,targeted:false,
+    description:'Pilot a shadow copter for 30s. Cast beneath you to silence foes for 6s.',
   }),
   asteroids: Object.freeze({
     id: 'asteroids',

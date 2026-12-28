@@ -804,7 +804,7 @@ export class BotsService {
         if (d > rules.reach * 0.75 || !visible || Math.abs(target.y - bot.y) > 1.25)
           moveToward(target.x, target.z, rules.speed * (profile.waveSpeedScale ?? 1), 0.65, target.y);
         if (
-          d <= rules.reach &&
+          !this.room.rewards?.veil?.(bot.id,now) && d <= rules.reach &&
           Math.abs(target.y - bot.y) <= 1.25 &&
           visible &&
           now >= finiteNumber(bot.nextMeleeAt, 0)
@@ -1166,7 +1166,7 @@ export class BotsService {
         let kind = '';
         if ((bot.equipment?.[bot.lethal] || 0) > 0 && d >= 9 && d <= 23) kind = bot.lethal;
         else if ((bot.equipment?.[bot.tactical] || 0) > 0 && d >= 8 && d <= 20) kind = bot.tactical;
-        if (kind) {
+        if (kind && (kind==='smoke'||!this.room.rewards?.veil?.(bot.id,now))) {
           const explosive = kind === 'frag' || kind === 'sticky',
             dangerRadius = explosive ? 8 : 5,
             targetX =
@@ -1231,7 +1231,7 @@ export class BotsService {
         !bot.traversal &&
         !bot.ladder &&
         d <= role.engage &&
-        reloadAllowsFire &&
+        reloadAllowsFire && !this.room.rewards?.veil?.(bot.id,now) &&
         now >= finiteNumber(bot.reactionReadyAt, 0) &&
         now >= finiteNumber(bot.combatRecoverUntil, 0) &&
         aimError <= tolerance &&

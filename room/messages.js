@@ -1,3 +1,4 @@
+import {veilAllows} from '../game-config.js';
 import { INFECTION_ROUND_INTENTS } from '../infection-rules.js';
 import { MAX_PLAYERS, PROTOCOL_VERSION, modMovement } from '../game-config.js';
 import { matchAllowsLobbyEdits, matchAllowsMovement } from '../gameplay-phase.js';
@@ -304,7 +305,20 @@ export class MessagesService {
         now,
       });
     }
-    if(this.room.killstreakEffects?.some(e=>e.kind==='devourer'&&e.ownerId===me.clientId&&now<e.endsAt)&&
+    if(this.room.rewards?.veil?.(me.clientId,now)){
+      if(['fire','melee'].includes(payload.t)||payload.t==='devourerControl'&&payload.action==='attack')return;
+      if((payload.t==='throw'||payload.t==='equipmentAction'&&payload.action==='begin')&&!veilAllows(payload.kind)){
+        if(payload.t==='throw'){
+          if(me.combatAction==='equipmentAim')socket.serializeAttachment({...me,combatAction:'ready',combatActionKind:'',combatReadyAt:0});
+          sendJson(socket,{t:'throwAck',id:String(payload.id||'').slice(0,24),accepted:false,reason:'nullified'});
+        }else sendJson(socket,{t:'equipmentAction',action:'begin',kind:payload.kind,accepted:false,reason:'nullified'});
+        return;
+      }
+      if(payload.t==='killstreak'&&!['resupply','recon'].includes(payload.kind)){
+        sendJson(socket,{t:'killstreakAck',kind:payload.kind,accepted:false,reason:'nullified'});return;
+      }
+    }
+    if(this.room.killstreakEffects?.some(e=>['devourer','nullifier'].includes(e.kind)&&e.ownerId===me.clientId&&now<e.endsAt)&&
        ['fire','melee','throw','equipmentAction','reload','weapon','traverse','ladder'].includes(payload.t))return;
     if(payload.t==='devourerControl'){this.room.rewards.devourerCommand(socket,me,payload,now);return;}
     if (payload.t === 'supplyInteract') {

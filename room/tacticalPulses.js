@@ -21,7 +21,9 @@ export function detonateTacticalPulse(room, g, now) {
       amount = Math.min(PULSE_REPAIR_HP, Math.max(0, (actor.maxHp || 100) - actor.hp));
       actor.hp += amount;
     } else if (g.kind === 'cleanse') {
-      amount = Number((actor.flashUntil || 0) > now || (actor.equipmentDisruptedUntil || 0) > now);
+      const veiled=room.rewards?.veil?.(id,now);
+      if(veiled)room.rewards.clearVeil(id,now);
+      amount = Number(!!veiled||(actor.flashUntil || 0) > now || (actor.equipmentDisruptedUntil || 0) > now);
       actor.flashUntil = actor.flashPower = actor.flashDurationMs = 0;
       actor.equipmentDisruptedUntil = 0;
     } else if (g.kind === 'supply') {
