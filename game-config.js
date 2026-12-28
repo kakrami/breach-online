@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.122';
-export const BUILD_ID = '20261228T184400Z';
+export const APP_VERSION = '4.14.123';
+export const BUILD_ID = '20261228T193000Z';
 export const PROTOCOL_VERSION = 135;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -78,7 +78,7 @@ export const KILLSTREAK_SPECS = Object.freeze({
   }),
   nullifier: Object.freeze({
     id:'nullifier',name:'NULLIFIER',short:'NULL',kills:6,targeted:false,
-    description:'6s arrival, 30s in control. Cast shadow clouds to silence foes for 10s.',
+    description:'Move over foes and drop a shadow cloud below you. Silences for 10s.',
   }),
   asteroids: Object.freeze({
     id: 'asteroids',
