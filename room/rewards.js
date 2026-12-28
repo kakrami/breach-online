@@ -289,9 +289,9 @@ export class RewardsService {
       });
     } else if(id==='nullifier'){
       x=player.x;z=player.z;
-      this.room.killstreakEffects.push({...base,x,z,y:this.room.world.geometry.terrainHeight(x,z)+23,
+      this.room.killstreakEffects.push({...base,x,z,y:this.room.world.geometry.terrainHeight(x,z)+N.altitude,
         session:this.room.metaCache.match.sessionId,ownerSocket:socket,heading:player.yaw||0,
-        inputAt:0,dx:0,dz:0,lastAt:now,lastBroadcast:now,next:now+1000,endsAt:now+N.duration});
+        inputAt:0,dx:0,dz:0,lastAt:now,lastBroadcast:now+N.arrival,next:now+N.arrival,endsAt:now+N.arrival+N.duration});
     } else if (id === 'devourer') {
       this.room.killstreakEffects.push({...base,...wormSpawn,heading:finiteNumber(player.yaw,0),
         moveX:0,moveZ:0,inputAt:now,endsAt:now+DEVOURER_DURATION_MS,lastAt:now,lastBroadcast:0,lastSense:0,attack:null,desiredHeading:finiteNumber(player.yaw,0),
@@ -459,6 +459,7 @@ export class RewardsService {
     }
   }
   shadowCommand(f,p,now){
+    if(now<f.startedAt+N.arrival)return false;
     if(p.action==='steer'&&[p.x,p.z,p.heading].every(Number.isFinite)){
       const d=Math.max(1,Math.hypot(p.x,p.z));
       f.dx=p.x/d;f.dz=p.z/d;f.heading=p.heading;f.inputAt=now;return true;
