@@ -40,10 +40,18 @@ function commit(room,state,hits,at=Date.now(),source=null){
   if(coverChanged)restoreCover(room,room.metaCache);
 }
 export function damageDetailsAlong(room,bullet,a,b,until,at){
-  const state=stateFor(room);if(!state)return;
+  let craft=null;
+  for(const f of room.killstreakEffects||[]){
+    if(f.kind!=='nullifier'||!room.damage?.activeShadow?.(f,bullet,at))continue;
+    const t=detailIntersect({x:f.x,y:f.y,z:f.z,w:3.6,h:2.6,d:5.6,yaw:f.heading},a,b,bullet.projectileRadius);
+    if(t!=null&&t<until){craft=f;until=t;}
+  }
+  const contact=craft?{craft,t:until}:null;
+  const state=stateFor(room);if(!state)return contact;
   bullet.detailHits ||= new Set();
   const hits=hitDetails((room.coverBase?.geometry || room.infectionDirector?.field?.base?.geometry || room.world.geometry),state,a,b,until,bullet.projectileRadius,bullet.detailHits);
   commit(room,state,bullet.weapon==='soccerBall'&&bullet.attachments?.foot==='cristianoFoot'?hits.map(h=>({...h,hp:0})):hits,at,bullet);
+  return contact;
 }
 export function breakDetailsNear(room,origin,radius,at){
   const state=stateFor(room);if(!state)return;

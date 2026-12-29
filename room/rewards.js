@@ -289,7 +289,10 @@ export class RewardsService {
       });
     } else if(id==='nullifier'){
       x=player.x;z=player.z;
-      this.room.killstreakEffects.push({...base,x,z,y:this.room.world.geometry.terrainHeight(x,z)+N.altitude,
+      const world=this.room.world,g=world.geometry;
+      let y=g.terrainHeight(x,z)+N.altitude;
+      for(const roof of g.BUILDINGS||[])y=Math.max(y,structureRoofY(world,roof)+7);
+      this.room.killstreakEffects.push({...base,x,z,y,health:N.health,
         session:this.room.metaCache.match.sessionId,ownerSocket:socket,heading:player.yaw||0,
         inputAt:0,dx:0,dz:0,lastAt:now,lastBroadcast:now+N.arrival,next:now+N.arrival,endsAt:now+N.arrival+N.duration});
     } else if (id === 'devourer') {
@@ -322,7 +325,7 @@ export class RewardsService {
       ownerId: player.clientId,
       ownerTeam: normalizeTeam(player.team),
       x: id==='devourer'?activeEffect.x:x,
-      y: finiteNumber(activeEffect.y, 0),
+      y: finiteNumber(activeEffect.y, 0),health:activeEffect.health,
       z: id==='devourer'?activeEffect.z:z,
       heading:activeEffect.heading,travelHeading:activeEffect.heading,swallowed:activeEffect.swallowed,
       radius: Math.max(0, finiteNumber(activeEffect.radius, finiteNumber(spec.targetRadius, 0))),
@@ -435,20 +438,20 @@ export class RewardsService {
     this.room.replication.broadcast({t:'killstreakFx',kind:'nullifier',phase:'clear',target:id,ownerId:v.ownerId,assist:!!assist});
   }
   shadowPacket(f,phase){
-    return {t:'killstreakFx',kind:'nullifier',id:f.id,phase,ownerId:f.ownerId,ownerTeam:f.ownerTeam,
+    return {t:'killstreakFx',kind:'nullifier',id:f.id,phase,health:f.health,ownerId:f.ownerId,ownerTeam:f.ownerTeam,
       x:f.x,y:f.y,z:f.z,heading:f.heading,startedAt:f.startedAt,endsAt:f.endsAt,next:f.next};
   }
   shadowSnapshot(now=Date.now()){
     const out=[];
     for(const f of this.room.killstreakEffects||[]){
       if(f.kind==='veil'&&f.until>now)out.push({kind:'nullifier',phase:'restore',targets:[f.target],until:f.until,ownerId:f.ownerId,ownerTeam:f.ownerTeam});
-      if(f.kind==='nullifier'&&f.endsAt>now)out.push({...this.shadowPacket(f,'move'),quiet:true});
+      if(f.kind==='nullifier'&&f.endsAt>now&&this.mutableCombatant(f.ownerId)?.socket===f.ownerSocket)out.push({...this.shadowPacket(f,'move'),quiet:true});
     }
     return out;
   }
   stepShadow(f,now){
     const owner=this.mutableCombatant(f.ownerId);
-    if(!owner||owner.actor.hp<=0||owner.socket!==f.ownerSocket||f.session!==this.room.metaCache.match.sessionId){f.endsAt=now;return;}
+    if(!owner||owner.actor.hp<=0||owner.socket!==f.ownerSocket||f.session!==this.room.metaCache.match.sessionId){f.cancelled=true;f.endsAt=now;return;}
     if(f.cloud&&now>=f.cloud.at)this.bloomShadow(f,now);
     const dt=clamp((now-f.lastAt)/1000,0,.2),limit=Math.max(4,this.room.world.geometry.ARENA_LIMIT-N.radius);
     f.lastAt=now;
@@ -461,6 +464,7 @@ export class RewardsService {
   }
   shadowCommand(f,p,now){
     if(now<f.startedAt+N.arrival)return false;
+    if(f.destroyed)return false;
     if(p.action==='steer'&&[p.x,p.z,p.heading].every(Number.isFinite)){
       const d=Math.max(1,Math.hypot(p.x,p.z));
       f.dx=p.x/d;f.dz=p.z/d;f.heading=p.heading;f.inputAt=now;return true;
@@ -1024,9 +1028,10 @@ export class RewardsService {
               ? effect.impacts.every((item) => item.done) || now >= effect.endsAt + 1000
               : now >= effect.endsAt;
       if (complete) {
-        if (!['recon','veil'].includes(effect.kind)) this.room.replication.broadcast({
+        if (!['recon','veil'].includes(effect.kind)&&!effect.destroyed) this.room.replication.broadcast({
           t: 'killstreakFx',
           phase: 'end',
+          cancelled:effect.cancelled,
           kind: effect.kind,
           id: effect.id,
           ownerId: effect.ownerId,

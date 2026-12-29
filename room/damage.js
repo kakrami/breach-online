@@ -1,7 +1,7 @@
 import { damageSource } from '../combat-feedback.js';
 import { infectionCash, infectionPublicState } from '../infection-rules.js';
 import {
-  KILLSTREAK_SPECS,
+  KILLSTREAK_SPECS, NULLIFIER,
   normalizeKillstreakSelection,
   DEFAULT_WORLD_SETTINGS,
   gameModeSpec,
@@ -18,6 +18,26 @@ import { safeWeapon } from '../core/inventory.js';
 export class DamageService {
   constructor(room) {
     this.room = room;
+  }
+  activeShadow(f,event,now){
+    return f.kind==='nullifier'&&f.health>0&&now>=f.startedAt+NULLIFIER.arrival&&now<f.endsAt&&
+      event.ownerId!==f.ownerId&&!combatantsAreFriendly(matchMode(this.room.metaCache.match),event.ownerId,event.ownerTeam,f.ownerId,f.ownerTeam);
+  }
+  damageShadow(f,event,amount,now,direct=false){
+    if(!this.activeShadow(f,event,now))return;
+    const loss=direct&&event.weapon==='rpg'?f.health:Math.max(0,Math.round(finiteNumber(amount,0)));
+    if(!loss)return;
+    f.health=Math.max(0,f.health-loss);
+    if(!f.health){f.destroyed=true;f.endsAt=now;f.cloud=null;}
+    this.room.replication.broadcast({...this.room.rewards.shadowPacket(f,f.destroyed?'destroyed':'damage'),at:now});
+  }
+  splashShadows(event,radius,maxDamage,now){
+    for(const f of this.room.killstreakEffects||[]){
+      if(!this.activeShadow(f,event,now))continue;
+      const distance=Math.hypot(event.x-f.x,event.y-f.y,event.z-f.z);
+      if(distance<=radius&&this.room.world.serverCollision.blastHasLineOfSight(event.x,event.y,event.z,f.x,f.y,f.z))
+        this.damageShadow(f,event,this.room.effects.blastDamage(maxDamage,distance,radius),now);
+    }
   }
   awardKill(attackerId, victimId, now, weapon = '') {
     if (!attackerId || attackerId === victimId)

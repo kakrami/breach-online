@@ -273,9 +273,18 @@ export class ProjectilesService {
           const targetFirst = nearest && (worldT == null || nearest.hit.t < worldT - 1e-6);
           // Optional fragile scenery is traversable and does not change cover or damage.
           // A projectile only breaks details reached before the first solid/actor hit.
-          damageDetailsAlong(this.room,bullet,
+          const detail=damageDetailsAlong(this.room,bullet,
             [previousX,previousY,previousZ],[segmentEndX,segmentEndY,segmentEndZ],
             targetFirst ? nearest.hit.t : (worldT ?? 1),now);
+          if(detail){
+            const {craft,t}=detail;
+            bullet.x=previousX+(segmentEndX-previousX)*t;
+            bullet.y=previousY+(segmentEndY-previousY)*t;
+            bullet.z=previousZ+(segmentEndZ-previousZ)*t;
+            this.room.damage.damageShadow(craft,bullet,bullet.damage,now,true);
+            if(bullet.explosionRadius>0)this.room.effects.explodeProjectile(bullet,now,settings);
+            this.endBullet(id,'world');ended=true;break;
+          }
           if (!targetFirst) {
             if (worldT != null) {
               bullet.x = previousX + (segmentEndX - previousX) * worldT;
