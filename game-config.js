@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.131';
-export const BUILD_ID = '20261229T210000Z';
+export const APP_VERSION = '4.14.132';
+export const BUILD_ID = '20261230T004500Z';
 export const PROTOCOL_VERSION = 135;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -1335,7 +1335,7 @@ export function equipmentForLoadout(tactical = 'flash', lethal = 'sticky') {
 
 export const LOADOUT_CLASS_COUNT = 5;
 export const LOADOUT_CLASS_IDS = Object.freeze(
-  Array.from({ length: LOADOUT_CLASS_COUNT }, (_, i) => `class${i + 1}`),
+  Array.from({ length: 10 }, (_, i) => `class${i + 1}`),
 );
 const LOADOUT_CLASS_PRESETS = Object.freeze([
   Object.freeze({
@@ -1394,7 +1394,7 @@ export function normalizeLoadoutClassName(value, index = 0) {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 18);
-  return clean || `CLASS ${Math.max(1, Math.min(LOADOUT_CLASS_COUNT, Number(index) + 1))}`;
+  return clean || `CLASS ${Math.max(1, Math.min(LOADOUT_CLASS_IDS.length, Number(index) + 1))}`;
 }
 export function normalizeLoadoutDefinition(
   value = {},
@@ -1457,9 +1457,14 @@ export function defaultLoadoutClasses(baseLoadout = null) {
 export function normalizeLoadoutClasses(value, baseLoadout = null) {
   const fallback = defaultLoadoutClasses(baseLoadout),
     raw = Array.isArray(value) ? value : [];
-  return LOADOUT_CLASS_IDS.map((id, i) => {
-    const source = raw.find((item) => String(item?.id || '') === id) || raw[i] || fallback[i],
-      loadout = normalizeLoadoutDefinition(source, fallback[i]);
+  // Preserve identity and order across deletion, duplication and legacy saves.
+  const unique=new Map();
+  for(const item of raw.slice(0,10))
+    if(LOADOUT_CLASS_IDS.includes(item?.id)&&!unique.has(item.id))unique.set(item.id,item);
+  const ids=unique.size? [...unique.keys()] : LOADOUT_CLASS_IDS.slice(0,LOADOUT_CLASS_COUNT);
+  return ids.map((id,i)=>{
+    const source=unique.get(id)||raw[i]||fallback[i],
+      loadout=normalizeLoadoutDefinition(source,fallback[i]||fallback[0]);
     return { id, name: normalizeLoadoutClassName(source?.name, i), ...loadout };
   });
 }
@@ -1646,6 +1651,7 @@ export function normalizeWorldSettings(value) {
   const runSpeed = bounded(movement.runSpeed, 3, 16, DEFAULT_WORLD_SETTINGS.movement.runSpeed);
   return {
     mod: normalizeGameMod(v.mod),
+    cheats: v.cheats===true,
     movement: {
       runSpeed,
       walkSpeed: Math.min(

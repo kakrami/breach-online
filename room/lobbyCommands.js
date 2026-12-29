@@ -271,7 +271,7 @@ export class LobbyCommandsService {
     } else this.room.world = worldBundle(nextMapId);
     meta.mapId = nextMapId;
     meta.settings = normalizeWorldSettings({
-      ...setup.settings,
+      ...(meta.settings?.cheats ? {...setup.settings,cheats:true} : {}),
       mod: mode === 'moon' ? 'moon' : 'normal',
     });
     meta.blueBots = gameModeSpec(mode).cooperative ? 0 : blueBots;
@@ -341,6 +341,7 @@ export class LobbyCommandsService {
     return;
   }
   async onGod({ socket, payload, me, meta }) {
+    if(payload.enabled&&!meta.settings?.cheats)return;
     if (!isRoomAdmin(meta, me.clientId)) {
       sendJson(socket, {
         t: 'notice',
@@ -527,6 +528,7 @@ export class LobbyCommandsService {
     }
     let target = targetSocket.deserializeAttachment() || {};
     if (action === 'god') {
+      if(payload.enabled&&!meta.settings?.cheats)return;
       if (target.godMode || payload.enabled) meta.match.cheatsUsed = true;
       target.godMode = !!payload.enabled;
       if (target.godMode) refreshUnlimitedResources(target);
@@ -620,7 +622,29 @@ export class LobbyCommandsService {
       });
       return;
     }
-    const section = payload.section === 'advanced' ? 'advanced' : 'gameplay';
+    if(payload.section==='cheats'){
+      const enabled=payload.enabled===true;
+      meta.settings=normalizeWorldSettings({...(enabled?meta.settings:{}),mod:meta.settings?.mod,cheats:enabled});
+      if(!enabled){
+        for(const peer of this.room.liveSockets()){
+          const player=peer.deserializeAttachment();
+          if(!player?.godMode)continue;
+          player.godMode=false;
+          peer.serializeAttachment(player);
+          this.room.replication.broadcast({t:'god',id:player.clientId,enabled:false,custom:this.room.isCustomMatch(meta)});
+          sendJson(peer,{t:'equipment',equipment:player.equipment,unlimited:false});
+        }
+      }
+      await this.room.putMeta(meta);
+      this.room.replication.broadcast({t:'settings',settings:meta.settings,accepted:true,section:'cheats',by:me.clientId,rev:payload.rev||0,custom:this.room.isCustomMatch(meta)});
+      await this.room.presence.updateDirectory(this.room.liveSockets().length,meta);
+      return;
+    }
+    if(!meta.settings?.cheats){
+      sendJson(socket,{t:'settings',accepted:false,settings:normalizeWorldSettings(meta.settings),reason:'Enable Cheats first',by:me.clientId,rev:payload.rev||0});
+      return;
+    }
+    const section = payload.section === 'advanced'  ? 'advanced' : 'gameplay';
     const patch =
       payload.patch && typeof payload.patch === 'object'
         ? payload.patch

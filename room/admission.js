@@ -500,7 +500,7 @@ export class AdmissionService {
       abductedUntil: 0,
       abductedBy: '',
       ufoDeath: spawn.hp <= 0 && !!preserved?.ufoDeath,
-      godMode: preserved ? !!preserved.godMode : false,
+      godMode: meta.settings?.cheats && preserved ? !!preserved.godMode : false,
       pendingTeam: preserved?.pendingTeam ? normalizeTeam(preserved.pendingTeam) : '',
       admin: isRoomAdmin(meta, clientId),
       ads: false,
