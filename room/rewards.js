@@ -97,7 +97,7 @@ export class RewardsService {
     });
   }
   // A private team/owner-scoped entitlement, with no combat or world effect.
-  reconSnapshot(player, now = Date.now()) {
+  activeRecon(player, now) {
     const match = this.room.metaCache?.match;
     if (!player?.clientId || player.replaced || match?.status !== 'active') return null;
     const teamBased = matchUsesTeams(match);
@@ -106,11 +106,14 @@ export class RewardsService {
       effect.session === match.sessionId &&
       effect.wave === (match.wave || 0) &&
       now < effect.endsAt &&
-      (effect.ownerId === player.clientId ||
-        (teamBased && normalizeTeam(player.team) === effect.ownerTeam));
-    const effect = this.room.killstreakEffects.filter(eligible).sort((a, b) => b.endsAt - a.endsAt)[0];
+      (teamBased ? normalizeTeam(player.team) === effect.ownerTeam : effect.ownerId === player.clientId);
+    return this.room.killstreakEffects.find(eligible);
+  }
+  reconSnapshot(player, now = Date.now()) {
+    const effect=this.activeRecon(player,now);
     return effect
       ? {
+          advanced:!!effect.advanced,
           session: effect.session,
           wave: effect.wave,
           ownerTeam: effect.ownerTeam,
@@ -200,13 +203,12 @@ export class RewardsService {
       };
     if (id === 'recon') {
       const match = this.room.metaCache?.match;
-      const effect = {
-        ...base,
-        session: match?.sessionId,
-        wave: match?.wave || 0,
-        endsAt: now + RECON_DURATION_MS,
-      };
-      this.room.killstreakEffects.push(effect);
+      const existing=this.activeRecon(player,now);
+      const effect=existing||{...base,session:match?.sessionId,wave:match?.wave||0};
+      effect.advanced=!!existing;
+      effect.ownerId=player.clientId;
+      effect.endsAt=now+RECON_DURATION_MS;
+      if(!existing)this.room.killstreakEffects.push(effect);
       for (const recipient of this.room.ctx.getWebSockets()) {
         const recon = this.reconSnapshot(recipient.deserializeAttachment(), now);
         if (recon && recon.ownerId === effect.ownerId && recon.endsAt === effect.endsAt)

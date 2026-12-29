@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.128';
-export const BUILD_ID = '20261229T011000Z';
+export const APP_VERSION = '4.14.129';
+export const BUILD_ID = '20261229T021000Z';
 export const PROTOCOL_VERSION = 135;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -39,11 +39,11 @@ export const KILLSTREAK_ORDER = Object.freeze(['recon', 'resupply', 'ufo', 'eart
 export const KILLSTREAK_SPECS = Object.freeze({
   recon: Object.freeze({
     id: 'recon',
-    name: 'RECON PULSE',
-    short: 'RECON',
+    name: 'UAV',
+    short: 'UAV',
     kills: 3,
     targeted: false,
-    description: 'Reveals enemies on the team minimap for 25 seconds.',
+    description: 'Shows enemies for 25s. A second active UAV upgrades to Advanced UAV with facing arrows.',
   }),
   resupply: Object.freeze({
     id: 'resupply',
