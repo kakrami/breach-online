@@ -508,13 +508,11 @@ export class MessagesService {
         settings,
       });
     }
-    if (payload.t === 'adminBots') {
-      return this.room.lobbyCommands.onAdminBots({
-        socket,
-        payload,
-        me,
-        meta,
-      });
+    // Older clients still send the bot-only command. Use the same room rules.
+    if(payload.t==='adminBots'&&meta.match.sessionId){
+      const {blueBots,redBots,difficulty}=payload;
+      return this.room.lobbyCommands.onLobbySetup({socket,me,meta,now,
+        payload:{session:meta.match.sessionId,patch:{blueBots,redBots,difficulty}}});
     }
     if (payload.t === 'ping') {
       return this.room.movementCommands.onPing({

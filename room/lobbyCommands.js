@@ -108,7 +108,9 @@ export class LobbyCommandsService {
       settings:meta.settings, custom:this.room.isCustomMatch(meta), ...extra};
   }
   async onLobbySetup({socket,payload,me,meta,now}) {
-    if (!isRoomAdmin(meta,me.clientId) || !matchAllowsLobbyEdits(meta.match)) {
+    const live=!matchAllowsLobbyEdits(meta.match);
+    if (!isRoomAdmin(meta,me.clientId) || (live ?
+        !['active','warmup'].includes(meta.match.status) || payload.session!==meta.match.sessionId : !!payload.session)) {
       sendJson(socket,this.lobbySetupSnapshot(meta,{accepted:false,by:me.clientId,rev:payload.rev}));return;
     }
     const patch=payload.patch||{}, old=meta.match,
@@ -122,6 +124,48 @@ export class LobbyCommandsService {
       red=clamp(Math.floor(finiteNumber(patch.redBots,meta.redBots||0)),0,MAX_BOTS_PER_TEAM);
     if(spec.cooperative)blue=red=0;
     if(blue+red>MAX_MATCH_BOTS){sendJson(socket,this.lobbySetupSnapshot(meta,{accepted:false,by:me.clientId,rev:payload.rev}));return;}
+    if(live){
+      const reject=text=>sendJson(socket,{t:'notice',tone:'error',text});
+      const restart=mode!==old.mode||mapId!==meta.mapId||!!patch.customMapDefinition;
+      if(restart){
+        if(payload.confirm!=='restart')return reject('Confirm a new round first');
+        return this.onStartMatch({socket,me,meta,now,payload:{setup:{
+          mode,mapId,customMapDefinition:patch.customMapDefinition,rules,settings:meta.settings,
+          bots:{blueBots:blue,redBots:red,difficulty:meta.botDifficulty},
+          minimap:{revealAll:rules.minimapRevealAll,directional:rules.minimapDirectional}
+        }}},true);
+      }
+      const botsChanged=blue!==meta.blueBots||red!==meta.redBots;
+      if(botsChanged&&(spec.cooperative||mode==='infection'))return reject('Roster fixed for this mode');
+      const active=old.status==='active', timed=['team','player'].includes(spec.scoreType);
+      const endsAt=active&&timed&&rules.timeLimitMs!==old.timeLimitMs?old.startedAt+rules.timeLimitMs:old.endsAt;
+      const expired=active&&timed&&endsAt<=now&&rules.timeLimitMs<old.timeLimitMs;
+      let winner;
+      if(active&&timed&&rules.scoreLimit<old.scoreLimit){
+        if(spec.scoreType==='team'){
+          if(Math.max(old.blueScore,old.redScore)>=rules.scoreLimit)
+            winner=old.blueScore===old.redScore?'draw':old.blueScore>old.redScore?'blue':'red';
+        }else{
+          const [top,next]=this.room.persistence.resultPlayers(old,now).sort((a,b)=>b.kills-a.kills);
+          if(top?.kills>=rules.scoreLimit)winner=top.kills===next?.kills?'draw':{winnerId:top.id,winnerName:top.name};
+        }
+      }
+      if((expired||winner)&&payload.confirm!=='end'){
+        return sendJson(socket,{t:'lobbySetup',session:old.sessionId,confirmEnd:expired?
+          {timeLimitMs:rules.timeLimitMs}:{scoreLimit:rules.scoreLimit}});
+      }
+      Object.assign(old,rules,{endsAt,updatedAt:now});
+      meta.botDifficulty=safeBotDifficulty(patch.difficulty??meta.botDifficulty);
+      meta.lobbySetupRevision=(Number(meta.lobbySetupRevision)||0)+1;
+      if(botsChanged)await this.reconcileLiveBots(meta,blue,red);
+      if(winner)this.room.rounds.finishMatch(meta,winner,'score',now);
+      else if(expired)this.room.rounds.stepMatch(now,meta);
+      await this.room.putMeta(meta);
+      const snapshot=this.lobbySetupSnapshot(meta,{accepted:true,by:me.clientId});
+      delete snapshot.customMapDefinition;
+      this.room.replication.broadcast(snapshot);
+      return;
+    }
     try {
       if(mapId==='custom-map' && patch.customMapDefinition){
         const definition=sanitizeUploadedMapDefinition(patch.customMapDefinition);
@@ -146,7 +190,7 @@ export class LobbyCommandsService {
     this.room.replication.broadcast(snapshot);
     await this.room.presence.updateDirectory(this.room.liveSockets().length,meta);
   }
-  async onStartMatch({ socket, payload, me, meta, now, settings }) {
+  async onStartMatch({ socket, payload, me, meta, now, settings }, restarting=false) {
     if (!isRoomAdmin(meta, me.clientId)) {
       sendJson(socket, {
         t: 'notice',
@@ -155,7 +199,7 @@ export class LobbyCommandsService {
       });
       return;
     }
-    if (!matchAllowsLobbyEdits(meta.match)) {
+    if (!restarting && !matchAllowsLobbyEdits(meta.match)) {
       sendJson(socket, {
         t: 'notice',
         tone: 'error',
@@ -629,48 +673,9 @@ export class LobbyCommandsService {
     await this.room.presence.updateDirectory(this.room.liveSockets().length, meta);
     return;
   }
-  async onAdminBots({ socket, payload, me, meta }) {
-    if (matchMode(meta.match) === 'infection') {
-      sendJson(socket, {
-        t: 'notice',
-        text: 'SET INFECTION PLAYERS IN THE LOBBY',
-      });
-      return;
-    }
-    if (gameModeSpec(matchMode(meta.match)).cooperative) {
-      sendJson(socket, {
-        t: 'notice',
-        text: 'ZOMBIE WAVES MANAGE THE HORDE',
-      });
-      return;
-    }
-    if (matchAllowsLobbyEdits(meta.match)) return;
-    if (!isRoomAdmin(meta, me.clientId)) {
-      sendJson(socket, {
-        t: 'notice',
-        tone: 'error',
-        text: 'ADMIN REQUIRED',
-      });
-      return;
-    }
-    const blueBots = clamp(
-      Math.floor(finiteNumber(payload.blueBots, meta.blueBots || 0)),
-      0,
-      MAX_BOTS_PER_TEAM,
-    );
-    const redBots = clamp(Math.floor(finiteNumber(payload.redBots, meta.redBots || 0)), 0, MAX_BOTS_PER_TEAM);
-    if (blueBots + redBots > MAX_MATCH_BOTS) {
-      sendJson(socket, {
-        t: 'notice',
-        tone: 'error',
-        text: `Maximum ${MAX_MATCH_BOTS} bots per match.`,
-      });
-      return;
-    }
-    meta.blueBots = blueBots;
-    meta.redBots = redBots;
-    meta.botDifficulty = safeBotDifficulty(payload.difficulty);
-    await this.room.putMeta(meta);
+  async reconcileLiveBots(meta,blueBots,redBots) {
+    meta.blueBots=blueBots;
+    meta.redBots=redBots;
     this.room.bots = reconcileBots(this.room.world, this.room.bots, blueBots, redBots, matchMode(meta.match));
     const activeBotIds = new Set(this.room.bots.map((bot) => bot.id));
     for (const [id, bullet] of [...this.room.bullets.entries()]) {
