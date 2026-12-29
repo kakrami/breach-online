@@ -587,9 +587,12 @@ export class AdmissionService {
       match: publicMatchState(meta.match, Date.now()),
       reconPulse: this.room.rewards.reconSnapshot(attachment),
       shadows:this.room.rewards.shadowSnapshot?.()||[],
+      captures:(this.room.killstreakEffects||[]).filter(f=>f.kind==='ufo'&&!f.destroyed).flatMap(f=>
+        f.abductions.filter(a=>!a.done&&a.killAt>Date.now()&&a.targetId!==clientId).map(a=>({
+          ...a,kind:'ufo',phase:'ufoAbduct',id:f.id,ownerId:f.ownerId,ownerTeam:f.ownerTeam,quiet:true}))),
       streakClocks:(this.room.killstreakEffects||[]).filter(f=>f.ownerId===clientId&&!f.claimed&&f.endsAt>Date.now()&&
         ['resupply','ufo','earthquake','lightning','asteroids','solarnuke'].includes(f.kind))
-        .map(({kind,id,ownerId,endsAt,blastAt,landedAt})=>({kind,id,ownerId,endsAt,blastAt,landedAt,phase:'start'})),
+        .map(({kind,id,ownerId,endsAt,blastAt,landedAt,health})=>({kind,id,ownerId,endsAt,blastAt,landedAt,health,phase:'start'})),
       resupplyZones: this.room.rewards.resupplySnapshot(attachment),
       custom: this.room.isCustomMatch(meta),
       serverTime: Date.now(),

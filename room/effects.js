@@ -466,7 +466,7 @@ export class EffectsService {
       maxDamage = frag ? FRAG_MAX_DAMAGE : STICKY_MAX_DAMAGE,
       weapon = frag ? 'frag' : 'sticky';
     breakDetailsNear(this.room,g,radius,now);
-    this.room.damage?.splashShadows?.(g,radius,maxDamage,now);
+    this.room.damage?.splashCraft?.(g,radius,maxDamage,now);
     for (const socket of this.room.ctx.getWebSockets()) {
       const p = socket.deserializeAttachment() || {};
       if (!p.clientId || p.replaced || p.hp <= 0) continue;
@@ -598,7 +598,7 @@ export class EffectsService {
       maxDamage = Math.max(1, finiteNumber(bullet.explosionDamage, 0));
     if (radius <= 0.1) return;
     breakDetailsNear(this.room,bullet,radius,now);
-    this.room.damage?.splashShadows?.(bullet,radius,maxDamage,now);
+    this.room.damage?.splashCraft?.(bullet,radius,maxDamage,now);
     const apply = (target, socket = null, isBot = false) => {
       if (!target || target.hp <= 0) return;
       const targetId = target.clientId || target.id,

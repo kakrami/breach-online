@@ -281,7 +281,7 @@ export class ProjectilesService {
             bullet.x=previousX+(segmentEndX-previousX)*t;
             bullet.y=previousY+(segmentEndY-previousY)*t;
             bullet.z=previousZ+(segmentEndZ-previousZ)*t;
-            this.room.damage.damageShadow(craft,bullet,bullet.damage,now,true);
+            this.room.damage.damageCraft(craft,bullet,bullet.damage,now,true);
             if(bullet.explosionRadius>0)this.room.effects.explodeProjectile(bullet,now,settings);
             this.endBullet(id,'world');ended=true;break;
           }

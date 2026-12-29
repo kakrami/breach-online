@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.127';
-export const BUILD_ID = '20261229T004000Z';
+export const APP_VERSION = '4.14.128';
+export const BUILD_ID = '20261229T011000Z';
 export const PROTOCOL_VERSION = 135;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -32,6 +32,7 @@ export const DEVOURER_SCALE = 3;
 export const DEVOURER_SPEED = 14;
 export const DEVOURER_EMERGED_SPEED = 22;
 export const DEVOURER_RISE_MS = 320;
+export const UFO = Object.freeze({health:300,lift:13,approach:.28});
 export const NULLIFIER = Object.freeze({arrival:6000,altitude:32,health:300,duration:30000,bloom:310,interval:780,radius:9});
 export const veilAllows=(kind)=>['smoke','repair','cleanse','supply'].includes(kind);
 export const KILLSTREAK_ORDER = Object.freeze(['recon', 'resupply', 'ufo', 'earthquake', 'nullifier', 'lightning', 'devourer', 'asteroids', 'solarnuke']);

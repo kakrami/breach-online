@@ -1,7 +1,7 @@
 import { damageSource } from '../combat-feedback.js';
 import { infectionCash, infectionPublicState } from '../infection-rules.js';
 import {
-  KILLSTREAK_SPECS, NULLIFIER,
+  KILLSTREAK_SPECS, NULLIFIER, UFO,
   normalizeKillstreakSelection,
   DEFAULT_WORLD_SETTINGS,
   gameModeSpec,
@@ -19,24 +19,44 @@ export class DamageService {
   constructor(room) {
     this.room = room;
   }
-  activeShadow(f,event,now){
-    return f.kind==='nullifier'&&f.health>0&&now>=f.startedAt+NULLIFIER.arrival&&now<f.endsAt&&
+  activeCraft(f,event,now){
+    return f.health>0&&now<f.endsAt&&
+      (f.kind==='nullifier'?now>=f.startedAt+NULLIFIER.arrival:f.kind==='ufo'&&f.abductions.some(a=>this.hovering(a,now)))&&
       event.ownerId!==f.ownerId&&!combatantsAreFriendly(matchMode(this.room.metaCache.match),event.ownerId,event.ownerTeam,f.ownerId,f.ownerTeam);
   }
-  damageShadow(f,event,amount,now,direct=false){
-    if(!this.activeShadow(f,event,now))return;
-    const loss=direct&&event.weapon==='rpg'?f.health:Math.max(0,Math.round(finiteNumber(amount,0)));
+  hovering(a,now){
+    return !a.done&&now>=a.startAt+(a.killAt-a.startAt)*UFO.approach&&now<a.killAt;
+  }
+  // Arrival flybys are cinematic. Only the saucers holding live beams belong to the shared pool.
+  craftParts(f,now){
+    if(f.kind==='nullifier')return [f];
+    return f.abductions.filter(a=>this.hovering(a,now)).map(a=>({x:a.x,y:a.y+UFO.lift,z:a.z}));
+  }
+  damageCraft(f,event,amount,now,direct=false){
+    if(!this.activeCraft(f,event,now))return;
+    const loss=f.kind==='nullifier'&&direct&&event.weapon==='rpg'?f.health:Math.max(0,Math.round(finiteNumber(amount,0)));
     if(!loss)return;
     f.health=Math.max(0,f.health-loss);
-    if(!f.health){f.destroyed=true;f.endsAt=now;f.cloud=null;}
-    this.room.replication.broadcast({...this.room.rewards.shadowPacket(f,f.destroyed?'destroyed':'damage'),at:now});
+    if(!f.health){f.destroyed=true;f.endsAt=now;}
+    const phase=f.destroyed?'destroyed':'damage';
+    if(f.kind==='ufo'){
+      if(f.destroyed)this.room.rewards.stepUfoKillstreak(f,now);
+      this.room.replication.broadcast({t:'killstreakFx',kind:f.kind,id:f.id,phase,health:f.health,ownerId:f.ownerId,ownerTeam:f.ownerTeam,at:now});
+    }else{
+      if(f.destroyed)f.cloud=null;
+      this.room.replication.broadcast({...this.room.rewards.shadowPacket(f,phase),at:now});
+    }
   }
-  splashShadows(event,radius,maxDamage,now){
+  splashCraft(event,radius,maxDamage,now){
     for(const f of this.room.killstreakEffects||[]){
-      if(!this.activeShadow(f,event,now))continue;
-      const distance=Math.hypot(event.x-f.x,event.y-f.y,event.z-f.z);
-      if(distance<=radius&&this.room.world.serverCollision.blastHasLineOfSight(event.x,event.y,event.z,f.x,f.y,f.z))
-        this.damageShadow(f,event,this.room.effects.blastDamage(maxDamage,distance,radius),now);
+      if(!this.activeCraft(f,event,now))continue;
+      let loss=0;
+      for(const p of this.craftParts(f,now)){
+        const distance=Math.hypot(event.x-p.x,event.y-p.y,event.z-p.z);
+        if(distance<=radius&&this.room.world.serverCollision.blastHasLineOfSight(event.x,event.y,event.z,p.x,p.y,p.z))
+          loss=Math.max(loss,this.room.effects.blastDamage(maxDamage,distance,radius));
+      }
+      if(loss)this.damageCraft(f,event,loss,now);
     }
   }
   awardKill(attackerId, victimId, now, weapon = '') {

@@ -1,6 +1,6 @@
 import {advanceDevourer} from './devourer-navigation.js';
 import {devourScenery} from './mapDetails.js';
-import { NULLIFIER as N, KILLSTREAK_SPECS, normalizeKillstreak, RECON_DURATION_MS, SOLAR_PRESENTATION_MS, SOLAR_AFTERGLOW_MS, SUPPLY_FLIGHT_MS, SUPPLY_CLAIM_RADIUS, SUPPLY_HOLD_MS, DEVOURER_DURATION_MS, DEVOURER_SCALE, DEVOURER_SPEED, DEVOURER_EMERGED_SPEED, DEVOURER_RISE_MS } from '../game-config.js';
+import { NULLIFIER as N, UFO, KILLSTREAK_SPECS, normalizeKillstreak, RECON_DURATION_MS, SOLAR_PRESENTATION_MS, SOLAR_AFTERGLOW_MS, SUPPLY_FLIGHT_MS, SUPPLY_CLAIM_RADIUS, SUPPLY_HOLD_MS, DEVOURER_DURATION_MS, DEVOURER_SCALE, DEVOURER_SPEED, DEVOURER_EMERGED_SPEED, DEVOURER_RISE_MS } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
 import {
   matchMode,
@@ -236,7 +236,7 @@ export class RewardsService {
     } else if (id === 'ufo')
       this.room.killstreakEffects.push({
         ...base,
-        endsAt: now + 14100,
+        health:UFO.health, endsAt: now + 14100,
         nextAt: now + 7000,
         maxVictims: 3,
         victims: [],
@@ -651,7 +651,7 @@ export class RewardsService {
     }
   }
   stepUfoKillstreak(effect, now, settings) {
-    if (now >= effect.nextAt && effect.victims.length < effect.maxVictims && now + 3200 <= effect.endsAt) {
+    if (!effect.destroyed && now >= effect.nextAt && effect.victims.length < effect.maxVictims && now + 3200 <= effect.endsAt) {
       const candidates = this.killstreakEnemies(effect.ownerId, effect.ownerTeam, now).filter(
         (entry) => {
           const actor = entry.actor;
@@ -683,6 +683,7 @@ export class RewardsService {
         effect.victims.push(entry.id);
         effect.abductions.push({
           targetId: entry.id, startAt: now, killAt,
+          x:actor.x,y:actor.y,z:actor.z,
           deaths: finiteNumber(actor.deaths, 0), done: false,
         });
         this.room.replication.broadcast({
@@ -702,7 +703,7 @@ export class RewardsService {
         finiteNumber(actor.deaths, 0) === abduction.deaths &&
         actor.abductedBy === effect.ownerId &&
         actor.abductedUntil === abduction.killAt;
-      if (sameLife && now < abduction.killAt) continue;
+      if (sameLife && !effect.destroyed && now < abduction.killAt) continue;
       abduction.done = true;
       // Never target a different life after a respawn or reconnect.
       let captured = false;
@@ -710,6 +711,8 @@ export class RewardsService {
         actor.abductedUntil = 0;
         actor.abductedBy = '';
         if (entry.socket) entry.socket.serializeAttachment(actor);
+      }
+      if (sameLife&&!effect.destroyed) {
         const knockback = { x: 0, z: 0, y: 0 },
           metadata = { distance: 0, source: null, sourceTeam: effect.ownerTeam,
             cinematic:{kind:'ufo',id:effect.id,targetId:abduction.targetId,x:actor.x,y:actor.y,z:actor.z,startAt:abduction.startAt,killAt:abduction.killAt} };
@@ -723,7 +726,7 @@ export class RewardsService {
       this.room.replication.broadcast({
         t: 'killstreakFx', phase: captured ? 'ufoCaptured' : 'ufoCancelled',
         kind: 'ufo', id: effect.id, ownerId: effect.ownerId,
-        targetId: abduction.targetId, at: now,
+        targetId: abduction.targetId, destroyed:!!effect.destroyed, at: now,
       });
     }
   }

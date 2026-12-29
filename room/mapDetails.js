@@ -42,9 +42,13 @@ function commit(room,state,hits,at=Date.now(),source=null){
 export function damageDetailsAlong(room,bullet,a,b,until,at){
   let craft=null;
   for(const f of room.killstreakEffects||[]){
-    if(f.kind!=='nullifier'||!room.damage?.activeShadow?.(f,bullet,at))continue;
-    const t=detailIntersect({x:f.x,y:f.y,z:f.z,w:3.6,h:2.6,d:5.6,yaw:f.heading},a,b,bullet.projectileRadius);
-    if(t!=null&&t<until){craft=f;until=t;}
+    if(!f.health||!room.damage?.activeCraft?.(f,bullet,at))continue;
+    for(const p of room.damage.craftParts(f,at)){
+      const box=f.kind==='ufo'?{x:p.x,y:p.y,z:p.z,w:5,h:1.5,d:5,yaw:0}:
+        {x:p.x,y:p.y,z:p.z,w:3.6,h:2.6,d:5.6,yaw:p.heading};
+      const t=detailIntersect(box,a,b,bullet.projectileRadius);
+      if(t!=null&&t<until){craft=f;until=t;}
+    }
   }
   const contact=craft?{craft,t:until}:null;
   const state=stateFor(room);if(!state)return contact;
