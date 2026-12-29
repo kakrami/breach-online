@@ -141,6 +141,7 @@ export class BotsService {
         }
         if (bot.zombie || mode === 'infection') continue;
         if (now >= bot.wastedUntil) {
+          this.room.rewards?.clearVeil?.(bot.id,now);
           const actors = [...humans.map(({ target }) => target), ...this.room.bots],
             spawn = this.room.spawns.selectSpawn(
               mode,

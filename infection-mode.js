@@ -1073,6 +1073,7 @@ export class InfectionDirector {
     }
     const dead = p.hp <= 0;
     if (dead) {
+      this.room.rewards?.clearVeil?.(idOf(p),now,attackerId);
       if (p.infected && !e.socket && hostile) {
         p.infectionSearchLeads = [
           { id: `fight-${now}`, x: p.x, y: p.y, z: p.z, seenAt: now, expiresAt: now + 60000 },

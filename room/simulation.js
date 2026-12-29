@@ -163,6 +163,7 @@ export class SimulationService {
       if (!spawn) continue;
       const respawned = spawnedPlayerState(player, spawn, team, now);
       socket.serializeAttachment(respawned);
+      this.room.rewards?.clearVeil?.(respawned.clientId,now);
       this.room.combatHistory.delete(respawned.clientId);
       this.room.history.recordCombatPose(respawned, now);
       this.room.replication.broadcast({

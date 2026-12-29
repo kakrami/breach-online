@@ -428,11 +428,11 @@ export class RewardsService {
     return !blocked&&actorIsOutdoors(world,{x,y,z});
   }
   veil(id,now){
-    return this.room.killstreakEffects?.find(v=>v.kind==='veil'&&v.target===id&&v.until>now);
+    return this.room.killstreakEffects?.find(v=>v.kind==='veil'&&v.target===id&&!v.cleared);
   }
   clearVeil(id,now,attacker){
     const v=this.veil(id,now);if(!v)return;
-    v.until=now;
+    v.cleared=true;
     const ally=attacker&&attacker!==v.ownerId&&this.mutableCombatant(attacker);
     const assist=ally&&combatantsAreFriendly(matchMode(this.room.metaCache.match),v.ownerId,v.ownerTeam,attacker,ally.actor.team);
     this.room.replication.broadcast({t:'killstreakFx',kind:'nullifier',phase:'clear',target:id,ownerId:v.ownerId,assist:!!assist});
@@ -444,7 +444,7 @@ export class RewardsService {
   shadowSnapshot(now=Date.now()){
     const out=[];
     for(const f of this.room.killstreakEffects||[]){
-      if(f.kind==='veil'&&f.until>now)out.push({kind:'nullifier',phase:'restore',targets:[f.target],until:f.until,ownerId:f.ownerId,ownerTeam:f.ownerTeam});
+      if(f.kind==='veil'&&!f.cleared)out.push({kind:'nullifier',phase:'restore',targets:[f.target],ownerId:f.ownerId,ownerTeam:f.ownerTeam});
       if(f.kind==='nullifier'&&f.endsAt>now&&this.mutableCombatant(f.ownerId)?.socket===f.ownerSocket)out.push({...this.shadowPacket(f,'move'),quiet:true});
     }
     return out;
@@ -480,20 +480,20 @@ export class RewardsService {
     const center={x:ox+(x-ox)*u,z:oz+(z-oz)*u,surfaceY:oy+(surfaceY-.12-oy)*u};
     f.next=now+N.interval;
     f.cloud={...center,castAt:now,at:now+N.bloom};
-    this.room.replication.broadcast({...this.shadowPacket(f,'cast'),...center,originX:f.x,originZ:f.z,targets:[],until:now+N.bloom+N.hold,at:now});return true;
+    this.room.replication.broadcast({...this.shadowPacket(f,'cast'),...center,originX:f.x,originZ:f.z,targets:[],at:now});return true;
   }
   bloomShadow(f,now){
     const {x,z,castAt,surfaceY:y}=f.cloud;f.cloud=null;
     const world=this.room.world;
-    const targets=[],until=now+N.hold;
+    const targets=[];
     for(const {id,actor} of this.killstreakEnemies(f.ownerId,f.ownerTeam,now)){
       if(Math.hypot(actor.x-x,actor.z-z)>N.radius||!actorIsOutdoors(world,actor)||
         !world.serverCollision.blastHasLineOfSight(x,y+1,z,actor.x,actor.y+1,actor.z)||
-        this.room.killstreakEffects.some(v=>v.kind==='veil'&&v.target===id&&v.endsAt>now))continue;
-      this.room.killstreakEffects.push({kind:'veil',target:id,ownerId:f.ownerId,ownerTeam:f.ownerTeam,until,endsAt:until+N.grace});
+        this.veil(id,now))continue;
+      this.room.killstreakEffects.push({kind:'veil',target:id,ownerId:f.ownerId,ownerTeam:f.ownerTeam});
       targets.push(id);
     }
-    if(targets.length)this.room.replication.broadcast({...this.shadowPacket(f,'bloom'),x,z,castAt,targets,until,at:now});
+    if(targets.length)this.room.replication.broadcast({...this.shadowPacket(f,'bloom'),x,z,castAt,targets,at:now});
   }
   devourerCommand(socket, actor, payload, now) {
     const effect=this.room.killstreakEffects.find(e=>['devourer','nullifier'].includes(e.kind)&&e.id===payload.id&&e.ownerId===actor.clientId);
@@ -1010,6 +1010,10 @@ export class RewardsService {
     for (let i = this.room.killstreakEffects.length - 1; i >= 0; i--) {
       const effect = this.room.killstreakEffects[i];
       if (!effect) break;
+      if(effect.kind==='veil'){
+        if(effect.cleared)this.room.killstreakEffects.splice(i,1);
+        continue;
+      }
       if (effect.kind === 'ufo') this.stepUfoKillstreak(effect, now, settings);
       else if (effect.kind === 'resupply') this.applyResupply(effect, now);
       else if(effect.kind==='nullifier')this.stepShadow(effect,now);

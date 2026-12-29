@@ -543,6 +543,7 @@ export class AdmissionService {
         attachment.wastedUntil = 0;
       }
     }
+    if(!preserved||attachment.hp<=0)this.room.rewards?.clearVeil?.(clientId,Date.now());
     attachment.botDelta = url.searchParams.get('botDelta') === '1';
     this.room.botBaseline = null;
     server.serializeAttachment(attachment);
