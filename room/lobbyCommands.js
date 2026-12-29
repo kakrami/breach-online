@@ -357,6 +357,7 @@ export class LobbyCommandsService {
     }
     if (me.godMode || payload.enabled) meta.match.cheatsUsed = true;
     me.godMode = !!payload.enabled;
+    me.godEpoch=meta.godEpoch||0;
     if (me.godMode) refreshUnlimitedResources(me);
     socket.serializeAttachment(me);
     await this.room.putMeta(meta);
@@ -531,6 +532,7 @@ export class LobbyCommandsService {
       if(payload.enabled&&!meta.settings?.cheats)return;
       if (target.godMode || payload.enabled) meta.match.cheatsUsed = true;
       target.godMode = !!payload.enabled;
+      target.godEpoch=meta.godEpoch||0;
       if (target.godMode) refreshUnlimitedResources(target);
       targetSocket.serializeAttachment(target);
       await this.room.putMeta(meta);
@@ -626,6 +628,9 @@ export class LobbyCommandsService {
       const enabled=payload.enabled===true;
       meta.settings=normalizeWorldSettings({...(enabled?meta.settings:{}),mod:meta.settings?.mod,cheats:enabled});
       if(!enabled){
+        // Invalidate grants on disconnected players too. A later re-enable
+        // must not restore a grant from a previous room configuration.
+        meta.godEpoch=(meta.godEpoch||0)+1;
         for(const peer of this.room.liveSockets()){
           const player=peer.deserializeAttachment();
           if(!player?.godMode)continue;
