@@ -24,17 +24,6 @@ import {
 import { finiteNumber, clamp } from './math.js';
 import { MOVE_BUDGET_INITIAL_SEC } from './limits.js';
 import { normalizeKillstreakList } from './rules.js';
-// Reserve a queued move without vacating the current seat before respawn.
-export function teamOccupancy(people,blue=0,red=0) {
-  const counts={blue,red};
-  for(const p of people){
-    if(!p?.clientId||p.replaced)continue;
-    counts[normalizeTeam(p.team)]++;
-    if(p.pendingTeam&&normalizeTeam(p.pendingTeam)!==normalizeTeam(p.team))
-      counts[normalizeTeam(p.pendingTeam)]++;
-  }
-  return counts;
-}
 export function spawnForTeam(world, team, index) {
   return world.spawns.spawnForMode('tdm', normalizeTeam(team), index, world.geometry.terrainHeight);
 }
@@ -136,7 +125,6 @@ export function spawnedPlayerState(player, spawn, team, now, { resetStats = fals
   };
   if (resetStats)
     Object.assign(next, {
-      lobbyReady:false,
       kills: 0,
       deaths: 0,
       multiKillCount: 0,

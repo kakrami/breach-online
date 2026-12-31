@@ -87,11 +87,6 @@ export class DamageService {
           unique: true,
         });
         const selected = normalizeKillstreakSelection(p.killstreakSelection);
-        // Begin another cycle on the next qualifying event. Unused grants never stack.
-        if(this.room.metaCache?.match?.loopStreaks && selected.every(id=>p.killstreakEarned.includes(id))){
-          p.killstreakEarned=[];
-          p.killstreakKills=1;
-        }
         p.killstreakAvailable = p.killstreakAvailable.filter((id) => selected.includes(id));
         p.killstreakEarned = p.killstreakEarned.filter((id) => selected.includes(id));
         newlyEarned = [];
@@ -243,10 +238,6 @@ export class DamageService {
       target.lastKillAt = 0;
       target.killstreakKills = 0;
       target.killstreakEarned = [];
-      if(this.room.metaCache?.match?.keepStreaks===false){
-        target.killstreakAvailable=[];
-        target.killstreakBonus='';
-      }
       target.abductedUntil = 0;
       target.abductedBy = '';
       target.ufoDeath = weapon === 'ufo';

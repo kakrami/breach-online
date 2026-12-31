@@ -1,7 +1,6 @@
-import { matchAllowsLobbyEdits } from '../gameplay-phase.js';
 import { normalizeMapId } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
-import { limitedTeams,roomRules,matchRulesAreDefault } from '../match-model.js';
+import { matchRulesAreDefault } from '../match-model.js';
 import { safeBotDifficulty } from '../bot-ai.js';
 import { finiteNumber } from '../core/math.js';
 import { matchMode, worldSettingsAreDefault } from '../core/rules.js';
@@ -21,11 +20,10 @@ export class PresenceService {
         .getWebSockets()
         .map((socket) => socket.deserializeAttachment() || {})
         .filter((actor) => actor.clientId && !actor.replaced && actor.clientId !== excludeClientId);
-    const liveBots = !matchAllowsLobbyEdits(meta.match) && Array.isArray(this.room.bots);
-    const blueBots = liveBots
+    const blueBots = Array.isArray(this.room.bots)
       ? this.room.bots.filter((bot) => normalizeTeam(bot.team) === 'blue').length
       : Math.max(0, Math.floor(finiteNumber(meta.blueBots, 0)));
-    const redBots = liveBots
+    const redBots = Array.isArray(this.room.bots)
       ? this.room.bots.filter((bot) => normalizeTeam(bot.team) === 'red').length
       : Math.max(0, Math.floor(finiteNumber(meta.redBots, 0)));
     const match = meta.match || {};
@@ -33,7 +31,6 @@ export class PresenceService {
       code: meta.code,
       protocol: meta.protocol,
       players,
-      teamLimit:limitedTeams(match.mode)?roomRules(match).teamLimit:0,
       blueBots,
       redBots,
       botDifficulty: safeBotDifficulty(meta.botDifficulty),

@@ -94,7 +94,6 @@ export function publicPlayer(attachment) {
     deaths: Math.max(0, Math.floor(finiteNumber(attachment.deaths, 0))),
     godMode: !!attachment.godMode,
     admin: !!attachment.admin,
-    ...(attachment.lobbyReady?{lobbyReady:true}:{}),
     grounded: attachment.serverGrounded !== false,
     verticalVelocity: finiteNumber(attachment.verticalVelocity, 0),
     jumpSeq: Math.max(0, Math.floor(finiteNumber(attachment.lastJumpSeq, 0))),

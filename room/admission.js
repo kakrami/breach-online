@@ -14,7 +14,7 @@ import {
   gameModeSpec,
 } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
-import { humanSeats,limitedTeams,roomRules,defaultMatchState, publicMatchState } from '../match-model.js';
+import { defaultMatchState, publicMatchState } from '../match-model.js';
 import {
   MATCH_STATUS,
   matchAllowsLobbyEdits,
@@ -26,7 +26,7 @@ import { json, sendJson } from '../core/http.js';
 import { normalizeRoomCode, safeClientId } from '../core/identity.js';
 import { ROOM_MAX_LIFETIME_MS, MAX_CLIENT_IDENTITIES, MOVE_BUDGET_INITIAL_SEC } from '../core/limits.js';
 import { worldBundle, GAME_VERSION } from '../core/world.js';
-import { teamOccupancy,makeBots, spawnForMode } from '../core/roster.js';
+import { makeBots, spawnForMode } from '../core/roster.js';
 import {
   normalizeLoadout,
   normalizeFireReady,
@@ -360,19 +360,8 @@ export class AdmissionService {
     const preservedLoadout = savedPreferences
       ? normalizeLoadout(savedPreferences, requestedBase)
       : requestedBase;
-    const mode=matchMode(meta.match);
-    let joinTeam=gameModeSpec(mode).cooperative?'blue':normalizeTeam(preserved?.team || requestedTeam);
-    if(limitedTeams(mode)){
-      const seats=teamOccupancy(this.room.liveSockets().map(s=>s.deserializeAttachment()).filter(p=>p.clientId!==clientId),
-          meta.blueBots||0,meta.redBots||0),limit=roomRules(meta.match).teamLimit;
-      if(seats[joinTeam]>=limit){
-        const other=joinTeam==='blue'?'red':'blue';
-        if(preserved||seats[other]>=limit)return json(request,this.room.env,{error:'Team full. No available seat.'},409);
-        joinTeam=other;
-      }
-      if(preserved?.pendingTeam&&seats[normalizeTeam(preserved.pendingTeam)]>=limit)
-        preserved={...preserved,pendingTeam:''};
-    }
+    const mode = matchMode(meta.match),
+      joinTeam = gameModeSpec(mode).cooperative ? 'blue' : normalizeTeam(preserved?.team || requestedTeam);
     const requestedTeamCount = liveMembers.filter(
       ({ attachment: a }) => normalizeTeam(a.team) === joinTeam,
     ).length;
@@ -584,7 +573,7 @@ export class AdmissionService {
       players: currentPlayers,
       bots: this.room.bots.map(publicBot),
       code: meta.code,
-      maxPlayers:humanSeats(meta.match,meta.blueBots,meta.redBots),
+      maxPlayers: MAX_PLAYERS,
       botConfig: {
         blueBots: meta.blueBots || 0,
         redBots: meta.redBots || 0,
