@@ -361,6 +361,7 @@ export class RoundsService {
     this.room.matchDirty = true;
     this.room.replication.broadcast({
       t: 'matchLobby',
+      lobbySetupRevision:Number(meta.lobbySetupRevision)||0,
       match: publicMatchState(meta.match, now),
       lastResult: this.room.lastResultCache || null,
       players,

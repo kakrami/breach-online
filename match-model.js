@@ -1,4 +1,4 @@
-import { DEFAULT_MATCH_RULES, gameModeSpec, normalizeGameMode } from './game-config.js';
+import { MAX_PLAYERS, DEFAULT_MATCH_RULES, gameModeSpec, normalizeGameMode } from './game-config.js';
 import { normalizeMatchStatus } from './gameplay-phase.js';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -7,6 +7,23 @@ const finiteNumber = (value, fallback = 0) => {
   return Number.isFinite(n) ? n : fallback;
 };
 
+export const DEFAULT_TEAM_LIMIT=12;
+export function roomRules(value={}) {
+  return {
+    teamLimit:clamp(Math.floor(finiteNumber(value.teamLimit,DEFAULT_TEAM_LIMIT)),2,16),
+    loopStreaks:value.loopStreaks===true,
+    keepStreaks:value.keepStreaks!==false,
+  };
+}
+export function limitedTeams(mode){
+  const spec=gameModeSpec(mode);
+  return spec.teamBased&&!spec.cooperative&&mode!=='infection';
+}
+// A team limit includes AI. The separate human connection ceiling still applies.
+export function humanSeats(rules,blueBots=0,redBots=0){
+  if(!limitedTeams(rules.mode))return MAX_PLAYERS;
+  return clamp(2*roomRules(rules).teamLimit-blueBots-redBots,0,MAX_PLAYERS);
+}
 export function normalizeMatchRules(value) {
   const v = value && typeof value === 'object' ? value : {};
   const mode = normalizeGameMode(v.mode ?? DEFAULT_MATCH_RULES.mode),
@@ -15,16 +32,16 @@ export function normalizeMatchRules(value) {
     minimapRevealAll = minimapDirectional || !!v.minimapRevealAll;
   if (spec.scoreType === 'survival')
     return {
-      mode,
+      ...roomRules(v),mode,
       scoreLimit: 0,
       timeLimitMs: spec.timeLimitMs,
       minimapRevealAll: false,
       minimapDirectional: false,
     };
   if (spec.scoreType === 'none' || spec.scoreType === 'waves')
-    return { mode, scoreLimit: 0, timeLimitMs: 0, minimapRevealAll, minimapDirectional };
+    return { ...roomRules(v),mode, scoreLimit: 0, timeLimitMs: 0, minimapRevealAll, minimapDirectional };
   return {
-    mode,
+    ...roomRules(v),mode,
     scoreLimit: clamp(Math.floor(finiteNumber(v.scoreLimit, spec.scoreLimit)), 5, 100),
     timeLimitMs: clamp(
       Math.round(finiteNumber(v.timeLimitMs, spec.timeLimitMs)),
@@ -59,6 +76,7 @@ export function defaultMatchState(now = Date.now(), rules = DEFAULT_MATCH_RULES)
     waveSpawned: 0,
     wavesCleared: 0,
     nextWaveAt: 0,
+    ...roomRules(normalized),
     scoreLimit: normalized.scoreLimit,
     timeLimitMs: normalized.timeLimitMs,
     minimapRevealAll: normalized.minimapRevealAll,
@@ -116,6 +134,7 @@ export function normalizeMatchState(value, now = Date.now(), rules = DEFAULT_MAT
     nextWaveAt: Math.max(0, finiteNumber(v.nextWaveAt, 0)),
     blueScore: Math.max(0, Math.floor(finiteNumber(v.blueScore, 0))),
     redScore: Math.max(0, Math.floor(finiteNumber(v.redScore, 0))),
+    ...roomRules(normalizedRules),
     scoreLimit: normalizedRules.scoreLimit,
     timeLimitMs: normalizedRules.timeLimitMs,
     minimapRevealAll: normalizedRules.minimapRevealAll,
@@ -145,6 +164,7 @@ export function matchRulesAreDefault(match) {
     normalized.scoreLimit === spec.scoreLimit &&
     normalized.timeLimitMs === spec.timeLimitMs &&
     !normalized.minimapRevealAll &&
+    normalized.teamLimit===DEFAULT_TEAM_LIMIT && !normalized.loopStreaks && normalized.keepStreaks &&
     !normalized.minimapDirectional
   );
 }

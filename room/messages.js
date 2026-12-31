@@ -185,6 +185,7 @@ export class MessagesService {
         driveX:0,driveZ:0,moveSpeed: 0,
       };
     if(me!==original || me.traversal || me.ladder)socket.serializeAttachment(me);
+    if (payload.t==='lobbyReady')return this.room.lobbyCommands.onReady({socket,me,meta,payload});
     if (payload.t === 'name') {
       return this.room.lobbyCommands.onName({
         socket,
