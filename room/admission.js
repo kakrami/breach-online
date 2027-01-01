@@ -1,3 +1,4 @@
+import { teamSeats } from '../match-model.js';
 import { normalizePlayerName as safeName } from '../player-name.js';
 import { infectionConnectionState } from '../infection-inventory.js';
 import {
@@ -360,8 +361,14 @@ export class AdmissionService {
     const preservedLoadout = savedPreferences
       ? normalizeLoadout(savedPreferences, requestedBase)
       : requestedBase;
-    const mode = matchMode(meta.match),
-      joinTeam = gameModeSpec(mode).cooperative ? 'blue' : normalizeTeam(preserved?.team || requestedTeam);
+    const mode = matchMode(meta.match);
+    let joinTeam = gameModeSpec(mode).cooperative ? 'blue' : normalizeTeam(preserved?.team || requestedTeam);
+    const seats = team => teamSeats(meta.match,team,liveMembers.map(m=>m.attachment),meta[team+'Bots']);
+    if(seats(joinTeam)<1){
+      joinTeam=joinTeam==='blue'?'red':'blue';
+      if(seats(joinTeam)<1)return json(request,this.room.env,{error:'Both teams are full.'},409);
+      preserved=null;
+    }
     const requestedTeamCount = liveMembers.filter(
       ({ attachment: a }) => normalizeTeam(a.team) === joinTeam,
     ).length;
@@ -501,8 +508,8 @@ export class AdmissionService {
       abductedBy: '',
       ufoDeath: spawn.hp <= 0 && !!preserved?.ufoDeath,
       godEpoch:meta.godEpoch||0,
-      godMode:!!(meta.settings?.cheats&&preserved?.godMode&&(preserved.godEpoch||0)===(meta.godEpoch||0)),
-      pendingTeam: preserved?.pendingTeam ? normalizeTeam(preserved.pendingTeam) : '',
+      godMode:!!(preserved?.godMode&&(preserved.godEpoch||0)===(meta.godEpoch||0)),
+      pendingTeam: preserved?.pendingTeam && seats(preserved.pendingTeam)>0 ? normalizeTeam(preserved.pendingTeam) : '',
       admin: isRoomAdmin(meta, clientId),
       ads: false,
       crouched: !!preserved?.crouched,
@@ -556,6 +563,7 @@ export class AdmissionService {
     const currentPlayers = liveMembers.map(({ attachment: a }) => publicPlayer(a));
     sendJson(server, {
       t: 'welcome',
+      readyIds:[...(this.room.readyIds||[])],
       lobbySetupRevision:Number(meta.lobbySetupRevision)||0,
       detailState: meta.detailSession === meta.match.sessionId ? meta.detailState || {} : {},
       movementReceipts: true,

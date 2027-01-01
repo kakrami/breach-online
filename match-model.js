@@ -7,6 +7,21 @@ const finiteNumber = (value, fallback = 0) => {
   return Number.isFinite(n) ? n : fallback;
 };
 
+export function roomRules(v = {}) {
+  return {
+    teamLimit: clamp(Math.floor(finiteNumber(v.teamLimit, 12)), 2, 16),
+    loopStreaks: v.loopStreaks === true,
+    keepStreaks: v.keepStreaks !== false,
+  };
+}
+// Only modes with fixed, independently populated teams reserve seats.
+// A pending move must not let a joiner take the next spawn's seat.
+export function teamSeats(match, team, members, bots) {
+  const spec = gameModeSpec(match.mode);
+  if (!spec.teamBased || spec.cooperative || match.mode === 'infection') return Infinity;
+  return roomRules(match).teamLimit - Number(bots || 0) -
+    members.filter(p => p.team === team || p.pendingTeam === team).length;
+}
 export function normalizeMatchRules(value) {
   const v = value && typeof value === 'object' ? value : {};
   const mode = normalizeGameMode(v.mode ?? DEFAULT_MATCH_RULES.mode),
@@ -15,16 +30,16 @@ export function normalizeMatchRules(value) {
     minimapRevealAll = minimapDirectional || !!v.minimapRevealAll;
   if (spec.scoreType === 'survival')
     return {
-      mode,
+      ...roomRules(v), mode,
       scoreLimit: 0,
       timeLimitMs: spec.timeLimitMs,
       minimapRevealAll: false,
       minimapDirectional: false,
     };
   if (spec.scoreType === 'none' || spec.scoreType === 'waves')
-    return { mode, scoreLimit: 0, timeLimitMs: 0, minimapRevealAll, minimapDirectional };
+    return { ...roomRules(v), mode, scoreLimit: 0, timeLimitMs: 0, minimapRevealAll, minimapDirectional };
   return {
-    mode,
+    ...roomRules(v), mode,
     scoreLimit: clamp(Math.floor(finiteNumber(v.scoreLimit, spec.scoreLimit)), 5, 100),
     timeLimitMs: clamp(
       Math.round(finiteNumber(v.timeLimitMs, spec.timeLimitMs)),
@@ -39,6 +54,7 @@ export function normalizeMatchRules(value) {
 export function defaultMatchState(now = Date.now(), rules = DEFAULT_MATCH_RULES) {
   const normalized = normalizeMatchRules(rules);
   return {
+    ...roomRules(normalized),
     status: 'waiting',
     sessionId: '',
     cheatsUsed: false,
@@ -84,6 +100,7 @@ export function normalizeMatchState(value, now = Date.now(), rules = DEFAULT_MAT
   const status = normalizeMatchStatus(v.status ?? def.status);
   const winner = ['blue', 'red', 'draw'].includes(String(v.winner)) ? String(v.winner) : '';
   return {
+    ...roomRules(normalizedRules),
     status,
     sessionId: String(v.sessionId || '').slice(0, 64),
     cheatsUsed: !!v.cheatsUsed,
@@ -142,6 +159,7 @@ export function matchRulesAreDefault(match) {
   const normalized = normalizeMatchState(match, Date.now(), match),
     spec = gameModeSpec(normalized.mode);
   return (
+    !normalized.loopStreaks && normalized.keepStreaks && normalized.teamLimit === 12 &&
     normalized.scoreLimit === spec.scoreLimit &&
     normalized.timeLimitMs === spec.timeLimitMs &&
     !normalized.minimapRevealAll &&

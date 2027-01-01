@@ -1,6 +1,6 @@
 import { TACTICAL_PULSES } from './tactical-pulses.js';
-export const APP_VERSION = '4.14.135';
-export const BUILD_ID = '20261230T063400Z';
+export const APP_VERSION = '4.14.139';
+export const BUILD_ID = '20270101T081600Z';
 export const PROTOCOL_VERSION = 135;
 export const ROOM_CODE_LENGTH = 4;
 export const MAX_PLAYERS = 8;
@@ -1651,7 +1651,6 @@ export function normalizeWorldSettings(value) {
   const runSpeed = bounded(movement.runSpeed, 3, 16, DEFAULT_WORLD_SETTINGS.movement.runSpeed);
   return {
     mod: normalizeGameMod(v.mod),
-    cheats: v.cheats===true,
     movement: {
       runSpeed,
       walkSpeed: Math.min(

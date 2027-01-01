@@ -278,6 +278,7 @@ export class GameRoom {
         });
       } catch {}
     }
+    this.readyIds?.delete(attachment.clientId);
     const saved = { attachment, source, expiresAt: Date.now() + RECONNECT_GRACE_MS };
     this.persistence.rememberScore(saved);
     await this.ctx.storage.put(`reconnect:${attachment.clientId}`, saved);

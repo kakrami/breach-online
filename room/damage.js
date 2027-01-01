@@ -103,6 +103,11 @@ export class DamageService {
         p.killstreakEarned = normalizeKillstreakList(p.killstreakEarned, {
           unique: true,
         });
+        if (this.room.metaCache?.match?.loopStreaks && selected.length &&
+            selected.every(id=>p.killstreakEarned.includes(id))) {
+          p.killstreakKills=0;
+          p.killstreakEarned=[];
+        }
       } else if (infection) {
         p.killstreakKills = 0;
         p.killstreakBonus = '';
@@ -238,6 +243,10 @@ export class DamageService {
       target.lastKillAt = 0;
       target.killstreakKills = 0;
       target.killstreakEarned = [];
+      if (match.keepStreaks === false) {
+        target.killstreakAvailable = [];
+        target.killstreakBonus = '';
+      }
       target.abductedUntil = 0;
       target.abductedBy = '';
       target.ufoDeath = weapon === 'ufo';

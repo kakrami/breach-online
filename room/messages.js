@@ -455,6 +455,7 @@ export class MessagesService {
         meta,
       });
     }
+    if (payload.t === 'handoff') return this.room.lobbyCommands.handoff(socket,me,meta);
     if (payload.t === 'lobbySetup') return this.room.lobbyCommands.onLobbySetup({socket,payload,me,meta,now});
     if (payload.t === 'startMatch') {
       return this.room.lobbyCommands.onStartMatch({

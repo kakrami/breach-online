@@ -42,7 +42,7 @@ export function directoryRoomRecord(body, now = Date.now()) {
     mode,
     blue: clamp(Math.floor(finiteNumber(body.blue, 0)), 0, MAX_PLAYERS + MAX_BOTS_PER_TEAM),
     red: clamp(Math.floor(finiteNumber(body.red, 0)), 0, MAX_PLAYERS + MAX_BOTS_PER_TEAM),
-    maxPlayers: MAX_PLAYERS,
+    maxPlayers: clamp(Math.floor(finiteNumber(body.maxPlayers,MAX_PLAYERS)),1,MAX_PLAYERS),
     createdAt: finiteNumber(body.createdAt, now),
     updatedAt: now,
     generation: makeJoinTicket(),

@@ -1,6 +1,6 @@
-import { normalizeMapId } from '../game-config.js';
+import { MAX_PLAYERS, normalizeMapId } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
-import { matchRulesAreDefault } from '../match-model.js';
+import { teamSeats, matchRulesAreDefault } from '../match-model.js';
 import { safeBotDifficulty } from '../bot-ai.js';
 import { finiteNumber } from '../core/math.js';
 import { matchMode, worldSettingsAreDefault } from '../core/rules.js';
@@ -20,10 +20,11 @@ export class PresenceService {
         .getWebSockets()
         .map((socket) => socket.deserializeAttachment() || {})
         .filter((actor) => actor.clientId && !actor.replaced && actor.clientId !== excludeClientId);
-    const blueBots = Array.isArray(this.room.bots)
+    const playing=meta.match?.status!=='waiting';
+    const blueBots = playing && Array.isArray(this.room.bots)
       ? this.room.bots.filter((bot) => normalizeTeam(bot.team) === 'blue').length
       : Math.max(0, Math.floor(finiteNumber(meta.blueBots, 0)));
-    const redBots = Array.isArray(this.room.bots)
+    const redBots = playing && Array.isArray(this.room.bots)
       ? this.room.bots.filter((bot) => normalizeTeam(bot.team) === 'red').length
       : Math.max(0, Math.floor(finiteNumber(meta.redBots, 0)));
     const match = meta.match || {};
@@ -31,6 +32,8 @@ export class PresenceService {
       code: meta.code,
       protocol: meta.protocol,
       players,
+      maxPlayers:Math.min(MAX_PLAYERS,players+Math.max(0,teamSeats(match,'blue',actors,blueBots))+
+        Math.max(0,teamSeats(match,'red',actors,redBots))),
       blueBots,
       redBots,
       botDifficulty: safeBotDifficulty(meta.botDifficulty),

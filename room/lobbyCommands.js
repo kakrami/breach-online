@@ -13,7 +13,7 @@ import {
   gameModeSpec,
 } from '../game-config.js';
 import { normalizeTeam } from '../team-model.js';
-import { normalizeMatchRules, defaultMatchState, publicMatchState } from '../match-model.js';
+import { teamSeats, roomRules, normalizeMatchRules, defaultMatchState, publicMatchState } from '../match-model.js';
 import { matchAllowsLobbyEdits } from '../gameplay-phase.js';
 import { safeBotDifficulty } from '../bot-ai.js';
 import { sanitizeUploadedMapDefinition } from '../uploaded-map.js';
@@ -100,8 +100,33 @@ export class LobbyCommandsService {
     } else this.room.replication.broadcast(message);
     return;
   }
+  async handoff(socket,me,meta) {
+    if(me.clientId!==meta.ownerClientId)return;
+    const others=this.room.liveSockets(socket);
+    const next=others.find(s=>isRoomAdmin(meta,s.deserializeAttachment()?.clientId))||others[0];
+    if(!next)return;
+    const actor=next.deserializeAttachment();
+    if(!actor?.clientId||actor.clientId===me.clientId)return;
+    meta.ownerClientId=actor.clientId;
+    meta.adminClientIds=[...new Set([actor.clientId,...meta.adminClientIds.filter(id=>id!==me.clientId)])];
+    next.serializeAttachment({...actor,admin:true});
+    socket.serializeAttachment({...me,admin:false});
+    this.clearReady();
+    await this.room.putMeta(meta);
+    this.room.replication.broadcast({t:'adminRole',id:actor.clientId,owner:true,enabled:true});
+    this.room.replication.broadcast({t:'adminRole',id:me.clientId,owner:false,enabled:false});
+  }
+  fitsTeams(rules, blue, red) {
+    const members = this.room.liveSockets().map(s => s.deserializeAttachment() || {});
+    return teamSeats(rules,'blue',members,blue)>=0 && teamSeats(rules,'red',members,red)>=0;
+  }
+  clearReady() {
+    if (!this.room.readyIds?.size) return;
+    this.room.readyIds.clear();
+    this.room.replication.broadcast({t:'lobbySetup',readyOnly:true,readyIds:[]});
+  }
   lobbySetupSnapshot(meta, extra = {}) {
-    return {t:'lobbySetup', revision:Number(meta.lobbySetupRevision)||0,
+    return {t:'lobbySetup', readyIds:[...(this.room.readyIds||[])], revision:Number(meta.lobbySetupRevision)||0,
       match:publicMatchState(meta.match), mapId:meta.mapId,
       customMapDefinition:this.room.persistence.roomCustomMapPayload(meta),
       botConfig:{blueBots:meta.blueBots||0,redBots:meta.redBots||0,difficulty:safeBotDifficulty(meta.botDifficulty)},
@@ -109,13 +134,20 @@ export class LobbyCommandsService {
   }
   async onLobbySetup({socket,payload,me,meta,now}) {
     const live=!matchAllowsLobbyEdits(meta.match);
+    if (typeof payload.ready === 'boolean') {
+      if(live || isRoomAdmin(meta,me.clientId) || payload.session !== (meta.match.sessionId || ''))return;
+      const ready = this.room.readyIds ??= new Set();
+      if(payload.ready)ready.add(me.clientId);else ready.delete(me.clientId);
+      this.room.replication.broadcast({t:'lobbySetup',readyOnly:true,readyIds:[...ready]});
+      return;
+    }
     if (!isRoomAdmin(meta,me.clientId) || (live ?
         !['active','warmup'].includes(meta.match.status) || payload.session!==meta.match.sessionId : !!payload.session)) {
       sendJson(socket,this.lobbySetupSnapshot(meta,{accepted:false,by:me.clientId,rev:payload.rev}));return;
     }
     const patch=payload.patch||{}, old=meta.match,
       mode=normalizeGameMode(patch.mode??old.mode), spec=gameModeSpec(mode),
-      rules=normalizeMatchRules({mode,scoreLimit:patch.scoreLimit??(mode===old.mode?old.scoreLimit:spec.scoreLimit),
+      rules=normalizeMatchRules({...roomRules({...old,...patch}),mode,scoreLimit:patch.scoreLimit??(mode===old.mode?old.scoreLimit:spec.scoreLimit),
         timeLimitMs:patch.timeLimitMs??(mode===old.mode?old.timeLimitMs:spec.timeLimitMs),
         minimapRevealAll:patch.minimapRevealAll??old.minimapRevealAll,
         minimapDirectional:patch.minimapDirectional??old.minimapDirectional});
@@ -123,15 +155,19 @@ export class LobbyCommandsService {
     let blue=clamp(Math.floor(finiteNumber(patch.blueBots,meta.blueBots||0)),0,MAX_BOTS_PER_TEAM),
       red=clamp(Math.floor(finiteNumber(patch.redBots,meta.redBots||0)),0,MAX_BOTS_PER_TEAM);
     if(spec.cooperative)blue=red=0;
+    if(!this.fitsTeams(rules,blue,red)){
+      sendJson(socket,{t:'notice',tone:'error',text:'Team limit exceeded. Remove bots or raise the limit.'});
+      return sendJson(socket,this.lobbySetupSnapshot(meta,{accepted:false,by:me.clientId,rev:payload.rev}));
+    }
     if(blue+red>MAX_MATCH_BOTS){sendJson(socket,this.lobbySetupSnapshot(meta,{accepted:false,by:me.clientId,rev:payload.rev}));return;}
     if(live){
       const reject=text=>sendJson(socket,{t:'notice',tone:'error',text});
-      const restart=mode!==old.mode||mapId!==meta.mapId||!!patch.customMapDefinition;
+      const restart=!!patch.settings||mode!==old.mode||mapId!==meta.mapId||!!patch.customMapDefinition;
       if(restart){
         if(payload.confirm!=='restart')return reject('Confirm a new round first');
         return this.onStartMatch({socket,me,meta,now,payload:{setup:{
-          mode,mapId,customMapDefinition:patch.customMapDefinition,rules,settings:meta.settings,
-          bots:{blueBots:blue,redBots:red,difficulty:meta.botDifficulty},
+          mode,mapId,customMapDefinition:patch.customMapDefinition,rules,settings:patch.settings??meta.settings,
+          bots:{blueBots:blue,redBots:red,difficulty:patch.difficulty??meta.botDifficulty},
           minimap:{revealAll:rules.minimapRevealAll,directional:rules.minimapDirectional}
         }}},true);
       }
@@ -180,8 +216,9 @@ export class LobbyCommandsService {
       sendJson(socket,this.lobbySetupSnapshot(meta,{accepted:false,by:me.clientId,rev:payload.rev}));return;
     }
     meta.mapId=mapId;
+    this.room.readyIds?.clear();
     meta.match={...old,...rules,updatedAt:now};
-    meta.settings=normalizeWorldSettings({...meta.settings,mod:mode==='moon'?'moon':'normal'});
+    meta.settings=normalizeWorldSettings({...(patch.settings??meta.settings),mod:mode==='moon'?'moon':'normal'});
     meta.blueBots=blue;meta.redBots=red;meta.botDifficulty=safeBotDifficulty(patch.difficulty??meta.botDifficulty);
     meta.lobbySetupRevision=(Number(meta.lobbySetupRevision)||0)+1;
     const snapshot=this.lobbySetupSnapshot(meta,{accepted:true,by:me.clientId,rev:payload.rev});
@@ -210,7 +247,7 @@ export class LobbyCommandsService {
     let setup = payload.setup && typeof payload.setup === 'object' ? payload.setup : null;
     if (setup && payload.useRoomSetup) setup={...setup,mode:meta.match.mode,mapId:meta.mapId,
       customMapDefinition:this.room.persistence.roomCustomMapPayload(meta),
-      rules:{scoreLimit:meta.match.scoreLimit,timeLimitMs:meta.match.timeLimitMs},
+      rules:{...roomRules(meta.match),scoreLimit:meta.match.scoreLimit,timeLimitMs:meta.match.timeLimitMs},
       bots:{blueBots:meta.blueBots||0,redBots:meta.redBots||0,difficulty:meta.botDifficulty},
       minimap:{revealAll:meta.match.minimapRevealAll,directional:meta.match.minimapDirectional},
       settings:meta.settings};
@@ -225,6 +262,7 @@ export class LobbyCommandsService {
     const mode = normalizeGameMode(setup.mode),
       rules = normalizeMatchRules({
         mode,
+        ...roomRules(setup.rules),
         scoreLimit: setup.rules.scoreLimit,
         timeLimitMs: setup.rules.timeLimitMs,
         minimapRevealAll: !!setup.minimap.revealAll,
@@ -232,6 +270,8 @@ export class LobbyCommandsService {
       });
     const blueBots = clamp(Math.floor(finiteNumber(setup.bots.blueBots, 0)), 0, MAX_BOTS_PER_TEAM),
       redBots = clamp(Math.floor(finiteNumber(setup.bots.redBots, 0)), 0, MAX_BOTS_PER_TEAM);
+    if (!this.fitsTeams(rules,blueBots,redBots))
+      return sendJson(socket,{t:'notice',tone:'error',text:'Team limit exceeded'});
     if (blueBots + redBots > MAX_MATCH_BOTS) {
       sendJson(socket, {
         t: 'notice',
@@ -271,12 +311,13 @@ export class LobbyCommandsService {
     } else this.room.world = worldBundle(nextMapId);
     meta.mapId = nextMapId;
     meta.settings = normalizeWorldSettings({
-      ...(meta.settings?.cheats ? {...setup.settings,cheats:true} : {}),
+      ...setup.settings,
       mod: mode === 'moon' ? 'moon' : 'normal',
     });
     meta.blueBots = gameModeSpec(mode).cooperative ? 0 : blueBots;
     meta.redBots = gameModeSpec(mode).cooperative ? 0 : redBots;
     meta.botDifficulty = safeBotDifficulty(setup.bots.difficulty);
+    this.room.readyIds?.clear();
     meta.match = defaultMatchState(now, rules);
     if (setup.loadout && typeof setup.loadout === 'object') {
       const base = normalizeLoadout(me),
@@ -341,7 +382,6 @@ export class LobbyCommandsService {
     return;
   }
   async onGod({ socket, payload, me, meta }) {
-    if(payload.enabled&&!meta.settings?.cheats)return;
     if (!isRoomAdmin(meta, me.clientId)) {
       sendJson(socket, {
         t: 'notice',
@@ -355,6 +395,7 @@ export class LobbyCommandsService {
       });
       return;
     }
+    this.clearReady();
     if (me.godMode || payload.enabled) meta.match.cheatsUsed = true;
     me.godMode = !!payload.enabled;
     me.godEpoch=meta.godEpoch||0;
@@ -386,6 +427,13 @@ export class LobbyCommandsService {
       spec = gameModeSpec(mode),
       nextTeam = normalizeTeam(payload.team),
       currentTeam = normalizeTeam(me.team);
+    if(payload.targetId && payload.targetId!==me.clientId)return;
+    if(nextTeam!==currentTeam){
+      const others=this.room.liveSockets().filter(s=>s!==socket).map(s=>s.deserializeAttachment()||{});
+      if(teamSeats(meta.match,nextTeam,others,meta[nextTeam+'Bots'])<1)
+        return sendJson(socket,{t:'notice',tone:'error',text:'Team full'});
+      this.clearReady();
+    }
     if (spec.cooperative) {
       sendJson(socket, {
         t: 'notice',
@@ -499,6 +547,8 @@ export class LobbyCommandsService {
       return p.clientId === targetId && !p.replaced;
     });
     const action = String(payload.action || '');
+    if ((action==='admin' || targetId===meta.ownerClientId) && me.clientId!==meta.ownerClientId)
+      return sendJson(socket,{t:'notice',tone:'error',text:'HOST REQUIRED'});
     if(action==='kick'){
       if(me.clientId!==meta.ownerClientId||!targetId||targetId===me.clientId){
         sendJson(socket,{t:'notice',tone:'error',text:'HOST REQUIRED'});return;
@@ -511,6 +561,7 @@ export class LobbyCommandsService {
         sendJson(targetSocket,{t:'notice',tone:'error',text:'REMOVED BY HOST'});
         try{targetSocket.close(4003,'Removed by host');}catch{}
       }
+      this.clearReady();
       this.room.persistence.pendingScores.delete(targetId);
       await this.room.ctx.storage.delete('reconnect:'+targetId);
       meta.adminClientIds=(meta.adminClientIds||[]).filter(id=>id!==targetId);
@@ -529,7 +580,7 @@ export class LobbyCommandsService {
     }
     let target = targetSocket.deserializeAttachment() || {};
     if (action === 'god') {
-      if(payload.enabled&&!meta.settings?.cheats)return;
+      this.clearReady();
       if (target.godMode || payload.enabled) meta.match.cheatsUsed = true;
       target.godMode = !!payload.enabled;
       target.godEpoch=meta.godEpoch||0;
@@ -576,6 +627,7 @@ export class LobbyCommandsService {
         return;
       }
       const admins = new Set(meta.adminClientIds);
+      this.clearReady();
       if (enabled) admins.add(targetId);
       else admins.delete(targetId);
       admins.add(meta.ownerClientId);
@@ -624,31 +676,8 @@ export class LobbyCommandsService {
       });
       return;
     }
-    if(payload.section==='cheats'){
-      const enabled=payload.enabled===true;
-      meta.settings=normalizeWorldSettings({...(enabled?meta.settings:{}),mod:meta.settings?.mod,cheats:enabled});
-      if(!enabled){
-        // Invalidate grants on disconnected players too. A later re-enable
-        // must not restore a grant from a previous room configuration.
-        meta.godEpoch=(meta.godEpoch||0)+1;
-        for(const peer of this.room.liveSockets()){
-          const player=peer.deserializeAttachment();
-          if(!player?.godMode)continue;
-          player.godMode=false;
-          peer.serializeAttachment(player);
-          this.room.replication.broadcast({t:'god',id:player.clientId,enabled:false,custom:this.room.isCustomMatch(meta)});
-          sendJson(peer,{t:'equipment',equipment:player.equipment,unlimited:false});
-        }
-      }
-      await this.room.putMeta(meta);
-      this.room.replication.broadcast({t:'settings',settings:meta.settings,accepted:true,section:'cheats',by:me.clientId,rev:payload.rev||0,custom:this.room.isCustomMatch(meta)});
-      await this.room.presence.updateDirectory(this.room.liveSockets().length,meta);
-      return;
-    }
-    if(!meta.settings?.cheats){
-      sendJson(socket,{t:'settings',accepted:false,settings:normalizeWorldSettings(meta.settings),reason:'Enable Cheats first',by:me.clientId,rev:payload.rev||0});
-      return;
-    }
+    if (!['gameplay','advanced'].includes(payload.section))return;
+    this.clearReady();
     const section = payload.section === 'advanced'  ? 'advanced' : 'gameplay';
     const patch =
       payload.patch && typeof payload.patch === 'object'
